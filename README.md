@@ -41,13 +41,16 @@
 | 数据 | 位置 |
 | --- | --- |
 | 设置 | 注册表 `HKCU\Software\MyCompany\RestReminderApp`（`QSettings` 默认存储） |
-| 密码库 | `%APPDATA%\Rest Reminder\vault.dat`，可在设置里改到其他盘；每次保存前自动生成 `vault.dat.bak` |
+| 密码库 | 默认 `%APPDATA%\Rest Reminder\vault.dat`，可在设置里改到其他盘（路径记在注册表 `vaultPath`）；每次保存前自动生成同目录的 `vault.dat.bak` |
+| 密码库路径指针 | `%APPDATA%\Rest Reminder\vault_path.txt`，记录自定义密码库位置；设置被清掉时程序靠它找回原库 |
 | 播放列表 | `%APPDATA%\Rest Reminder\music_playlists.json` |
 | 最近播放 | `%APPDATA%\Rest Reminder\music_recent.json` |
 | 音乐扫描缓存 | `%LOCALAPPDATA%\Rest Reminder\music_scan_cache.json` |
 
 - **主密码不可恢复**：主密码经 Argon2id 派生密钥，忘记主密码则 `vault.dat` 无法解密。请定期自行备份该文件。
-- **卸载**：安装版直接走"设置 → 应用"卸载，卸载程序会清掉自启项与设置项，并在删除用户数据前询问（默认不删）。绿色版删掉程序目录后，需手动删除上面列出的两个数据目录和同样的两处注册表。
+- **卸载**：安装版直接走"设置 → 应用"卸载。卸载程序会把程序目录整个删掉、移除开机自启项，然后询问是否一并删除用户数据；**默认选"否"**，设置和密码库都会保留。
+  如果曾经在设置里把密码库改到别的盘（比如 `D:\...\vault.dat`），务必选"否"——选"是"会连自定义路径的设置一起清掉，重装后程序会回退到默认空库。
+  绿色版删掉程序目录后，需要手动清理 `%APPDATA%\Rest Reminder`、`%LOCALAPPDATA%\Rest Reminder` 和注册表 `HKCU\Software\MyCompany\RestReminderApp`、`HKCU\Software\Microsoft\Windows\CurrentVersion\Run` 下的 `RestReminder`。
 
 ## 已知问题
 

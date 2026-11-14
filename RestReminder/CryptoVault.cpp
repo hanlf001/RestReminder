@@ -28,6 +28,22 @@ static void SecureZero(void* p, size_t n) {
     if (p && n) ::SecureZeroMemory(p, n);
 }
 
+// QSettings 里存着自定义密码库路径，但它可能被卸载程序或系统还原清掉。
+// 这里额外存一份纯文本指针做兜底：只要文件还在，就还能找回原来的库。
+static QString vaultPointerPath() {
+    QString dir = QStandardPaths::writableLocation(QStandardPaths::AppDataLocation);
+    return QDir(dir).filePath(QStringLiteral("vault_path.txt"));
+}
+
+static void writeVaultPointer(const QString& path) {
+    QFile f(vaultPointerPath());
+    if (f.open(QIODevice::WriteOnly | QIODevice::Text | QIODevice::Truncate)) {
+        f.write(path.toUtf8());
+        f.write("\n");
+        f.close();
+    }
+}
+
 CryptoVault& CryptoVault::instance() {
     static CryptoVault inst;
     return inst;
@@ -42,9 +58,21 @@ CryptoVault::CryptoVault(QObject* parent) : QObject(parent) {
     // 读用户自定义路径
     QSettings s("MyCompany", "RestReminderApp");
     QString custom = s.value("vaultPath").toString();
+    if (custom.isEmpty()) {
+        // 设置丢了就退回指针文件，且目标必须真实存在
+        QFile pf(vaultPointerPath());
+        if (pf.open(QIODevice::ReadOnly | QIODevice::Text)) {
+            const QString p = QString::fromUtf8(pf.readAll()).trimmed();
+            pf.close();
+            if (!p.isEmpty() && QFile::exists(p))
+                custom = p;
+        }
+    }
     if (!custom.isEmpty()) {
         QDir().mkpath(QFileInfo(custom).absolutePath());
         filePath_ = custom;
+        // 老用户升级上来时补写指针文件
+        writeVaultPointer(filePath_);
     } else {
         filePath_ = def;
     }
@@ -76,6 +104,7 @@ bool CryptoVault::setCustomPath(const QString& newPath, bool migrateExisting) {
     // 持久化到配置
     QSettings s("MyCompany", "RestReminderApp");
     s.setValue("vaultPath", newPath);
+    writeVaultPointer(newPath);
 
     // 如果当前已解锁，把内存数据立即写到新位置
     if (!key_.isEmpty()) {

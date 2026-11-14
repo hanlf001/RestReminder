@@ -37,7 +37,7 @@ powershell -ExecutionPolicy Bypass -File installer\build-release.ps1
 
 - 双击安装包，确认：中文界面、许可协议页有 GPLv3 全文、装到 `%LOCALAPPDATA%\Programs\RestReminder`、不弹 UAC
 - 装完托盘出现图标，右键菜单里有"检查更新"
-- 控制面板卸载，确认 `Run` 键、`HKCU\Software\MyCompany\RestReminderApp` 都被清掉，删数据会先弹确认
+- 控制面板卸载，确认程序目录被整个删掉、`Run` 键被清掉；`HKCU\Software\MyCompany\RestReminderApp` 和两个数据目录默认**保留**，选"是"才一起删
 
 ## 二、安装包做了什么
 
@@ -45,11 +45,15 @@ powershell -ExecutionPolicy Bypass -File installer\build-release.ps1
 | --- | --- |
 | 安装位置 | `%LOCALAPPDATA%\Programs\RestReminder`，用户级，**不请求管理员权限** |
 | 快捷方式 | 开始菜单固定创建；桌面由用户勾选 |
-| 卸载 | 删除程序目录；**自动清** `HKCU\...\CurrentVersion\Run` 下的 `RestReminder` 和 `HKCU\Software\MyCompany\RestReminderApp` |
-| 用户数据 | `%APPDATA%\Rest Reminder`（密码库/播放列表）与 `%LOCALAPPDATA%\Rest Reminder`（扫描缓存）**先询问再删**，默认"否" |
+| 卸载 | 程序目录整个删除（含程序自己写进去的文件、绿色版覆盖安装留下的旧文件）；自动清 `HKCU\...\CurrentVersion\Run` 下的 `RestReminder` 值 |
+| 设置 | `HKCU\Software\MyCompany\RestReminderApp`（`QSettings`）**默认保留**，因为里面存着用户自定义的密码库路径 `vaultPath` |
+| 用户数据 | `%APPDATA%\Rest Reminder`（密码库/播放列表/最近播放）与 `%LOCALAPPDATA%\Rest Reminder`（扫描缓存）**先询问再删**，默认"否"；自动更新下载的 `updates` 缓存无条件清掉 |
+| 静默卸载 | `/VERYSILENT` 不弹窗、不删设置与用户数据，只清程序目录和自启项 |
 | 覆盖升级 | `CloseApplications=yes`，Setup 用 Restart Manager 关闭占用文件的进程 |
 
-> 密码库默认在 `%APPDATA%\Rest Reminder\vault.dat`，卸载时如果误选"是"，密码就没了。所以卸载对话框的默认按钮是"否"。
+> 教训（1.0.0 期间踩过）：早期版本在卸载时无条件 `RegDeleteKeyIncludingSubkeys` 掉整个 `QSettings` 键，用户把密码库放到了自定义路径的话，重装后程序回退到默认空库，看起来像"密码全丢了"。现在只有在用户确认删除数据时才清这个键。
+>
+> 密码库默认在 `%APPDATA%\Rest Reminder\vault.dat`；改过位置的，实际文件在设置里显示的路径（注册表 `vaultPath`）。卸载对话框的默认按钮是"否"。
 
 ## 三、自动更新
 

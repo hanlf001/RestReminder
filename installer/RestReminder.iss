@@ -66,12 +66,19 @@ Name: "{autodesktop}\{#MyAppName}"; Filename: "{app}\{#MyAppExeName}"; Tasks: de
 [Run]
 Filename: "{app}\{#MyAppExeName}"; Description: "运行 RestReminder"; Flags: nowait
 
+[UninstallDelete]
+; 程序目录整个清掉：除了安装进去的文件，还包括程序自己写进来的东西，
+; 以及用户把绿色版覆盖安装到同一目录时留下的旧文件。
+Type: filesandordirs; Name: "{app}"
+; 自动更新下载的安装包缓存（纯缓存，没有用户价值，每次都是整个 exe）
+Type: filesandordirs; Name: "{localappdata}\Rest Reminder\updates"
+
 [Code]
 
 { 卸载收尾：清掉程序自己写的注册表项，并按用户意愿处理数据目录 }
 procedure CurUninstallStepChanged(CurUninstallStep: TUninstallStep);
 var
-  DataDir, LocalDir, AskText: String;
+  DataDir, LocalDir, AskText, KeepText: String;
 begin
   if CurUninstallStep <> usPostUninstall then
     Exit;
@@ -80,9 +87,9 @@ begin
   RegDeleteValue(HKEY_CURRENT_USER,
     'Software\Microsoft\Windows\CurrentVersion\Run', 'RestReminder');
 
-  { QSettings 的组织名/应用名，与程序里 QSettings("MyCompany", "RestReminderApp") 对应 }
-  RegDeleteKeyIncludingSubkeys(HKEY_CURRENT_USER,
-    'Software\MyCompany\RestReminderApp');
+  { 注意：QSettings 里除了界面配置，还存着用户自己改过的密码库路径 vaultPath。
+    绝不能无条件删这个键——删了之后重装会回退到默认空库，用户会以为密码全丢了。
+    只有用户明确选择「删除用户数据」时才清掉，见下面的 IDYES 分支。 }
 
   DataDir := ExpandConstant('{userappdata}\Rest Reminder');
   LocalDir := ExpandConstant('{localappdata}\Rest Reminder');
@@ -93,14 +100,29 @@ begin
   if UninstallSilent() then
     Exit;
 
-  AskText := '是否同时删除本机上的用户数据？' + #13#10 + #13#10
-    + '包括：设置、播放列表、最近播放、音乐扫描缓存，以及密码库 vault.dat（如果有）。' + #13#10
+  AskText := '是否同时删除本机上的用户数据和设置？' + #13#10 + #13#10
+    + '包括：界面设置、自定义的密码库路径、播放列表、最近播放、音乐扫描缓存，' + #13#10
+    + '以及本机数据目录里的密码库 vault.dat（如果有）。' + #13#10
     + '密码库删除后无法恢复，除非你自己备份过。' + #13#10 + #13#10
-    + '建议先选「否」，备份好密码库之后再手动删除。';
+    + '如果密码库放在别的盘（曾改过密码库位置），选「否」保留设置最稳妥。' + #13#10
+    + '选「否」时程序目录仍会清干净，卸载结束后会告诉你哪些文件被保留。';
 
   if MsgBox(AskText, mbConfirmation, MB_YESNO or MB_DEFBUTTON2) = IDYES then
   begin
     DelTree(DataDir, True, True, True);
     DelTree(LocalDir, True, True, True);
+    { 只有用户确认删除数据时，才连带清掉 QSettings（含自定义密码库路径）}
+    RegDeleteKeyIncludingSubkeys(HKEY_CURRENT_USER,
+      'Software\MyCompany\RestReminderApp');
+  end
+  else
+  begin
+    KeepText := '用户数据已保留，程序目录已经清理干净。' + #13#10 + #13#10;
+    if DirExists(DataDir) then
+      KeepText := KeepText + '  ' + DataDir + #13#10;
+    if DirExists(LocalDir) then
+      KeepText := KeepText + '  ' + LocalDir + #13#10;
+    KeepText := KeepText + #13#10 + '确认不再需要时，直接删除上面这些文件夹即可。';
+    MsgBox(KeepText, mbInformation, MB_OK);
   end;
 end;
