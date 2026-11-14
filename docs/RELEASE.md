@@ -158,6 +158,7 @@ server {
 - 下载速度取决于服务器出网带宽。1–5 Mbps 时 67 MB 的包要 2–9 分钟，多人同时下会互相拖慢；流量真起来了再换 OSS + CDN，客户端只认 `APP_UPDATE_URL` 和 `version.json`，换源不用改代码。
 - 目前是 **HTTP**（没有域名和证书）。配置里的 `sha256` 是防中间人篡改的兜底。拿到已备案域名后换成 443 + 证书，再把 `version.json` 的 `url` 改 https 即可。
 - 云安全组必须放行 8090，否则客户端"检查更新"会超时（程序会引导用户去下载页）。
+- **服务器上只保留最近 2 个版本的安装包**：脚本发完版会自动清理更老的（`RestReminder-1.2.3-win64-setup.exe` 这种严格命名的文件才会被删，latest 软链和其它文件不动）。想多留几版用 `-KeepVersions 5`，本次不清理用 `-SkipPrune`。老版本仍可在 GitHub Releases 里翻到。
 
 ### 可选：换 OSS + CDN
 

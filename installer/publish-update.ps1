@@ -7,6 +7,7 @@
   2. scp 上传安装包 / 更新清单到服务器
   3. 维护 RestReminder-latest-win64-setup.exe 软链（给手动下载用固定地址）
   4. 回读服务器上的 sha256 与 HTTP 状态，确认真正生效
+  5. 清理旧版本，服务器上只保留最近 -KeepVersions 个（默认 2 个）安装包
 
 .EXAMPLE
   .\installer\publish-update.ps1 -Version 1.0.1 -Notes "1. 修复 xxx"
@@ -27,7 +28,11 @@ param(
     [string]$SshKey = (Join-Path $env:USERPROFILE '.ssh\ycll_deploy'),
 
     [string]$SetupPath,
-    [switch]$SkipUpload
+    [switch]$SkipUpload,
+
+    # 服务器上保留几个版本的安装包（老版本只留最近几个，省空间）
+    [int]$KeepVersions = 2,
+    [switch]$SkipPrune
 )
 
 $ErrorActionPreference = 'Stop'
@@ -97,6 +102,36 @@ curl -s -o /dev/null -w 'HTTP %{http_code}  %{size_download} bytes\n' 'http://12
 "@
 & $ssh -i $SshKey -o StrictHostKeyChecking=accept-new "root@${ServerHost}" $remoteCmd
 if ($LASTEXITCODE -ne 0) { throw "服务器端校验失败" }
+
+# 只保留最近 $KeepVersions 个版本的安装包
+# 只认 RestReminder-1.2.3-win64-setup.exe 这种严格命名，
+# latest 软链和其它文件一律不碰
+if (-not $SkipPrune) {
+    $rawList = (& $ssh -i $SshKey -o StrictHostKeyChecking=accept-new "root@${ServerHost}" "ls -1 '${RemoteDir}'").Trim()
+    if ($LASTEXITCODE -ne 0) { throw "读取服务器目录失败" }
+    $pattern = '^RestReminder-(\d+)\.(\d+)\.(\d+)-win64-setup\.exe$'
+    $candidates = @()
+    foreach ($line in ($rawList -split "`n")) {
+        $name = $line.Trim()
+        if ($name -match $pattern) {
+            $candidates += [pscustomobject]@{
+                Name    = $name
+                SortKey = [version]("{0}.{1}.{2}" -f $Matches[1], $Matches[2], $Matches[3])
+            }
+        }
+    }
+    $sorted = $candidates | Sort-Object -Property SortKey -Descending
+    $obsolete = @($sorted | Select-Object -Skip $KeepVersions)
+    if ($obsolete.Count -gt 0) {
+        $toDelete = ($obsolete | ForEach-Object { "'${RemoteDir}/$($_.Name)'" }) -join ' '
+        Write-Host ("清理旧版本（保留最近 {0} 个）：{1}" -f $KeepVersions, (($obsolete | ForEach-Object { $_.Name }) -join ', ')) -ForegroundColor Yellow
+        & $ssh -i $SshKey -o StrictHostKeyChecking=accept-new "root@${ServerHost}" "rm -f $toDelete"
+        if ($LASTEXITCODE -ne 0) { throw "清理旧版本失败" }
+    }
+    else {
+        Write-Host ("服务器上共 {0} 个版本，未超过 {1} 个，无需清理" -f $sorted.Count, $KeepVersions) -ForegroundColor DarkGray
+    }
+}
 
 Write-Host ''
 Write-Host "发布完成：$baseUrl$fileName" -ForegroundColor Green
