@@ -8,6 +8,7 @@
 #include <QSettings>
 #include <QLabel>
 #include <QFileDialog>
+#include <QDir>
 #include <QTabWidget>
 #include <QGroupBox>
 #include <QTimer>
@@ -210,6 +211,43 @@ QWidget* SettingsDialog::createReminderTab() {
     startLayout->addWidget(autoStartCheck);
     layout->addWidget(startBox);
 
+    // 休息图片：指定一个目录，休息时随机取其中一张做背景
+    QGroupBox* imageBox = new QGroupBox(QStringLiteral("休息图片"), page);
+    QVBoxLayout* imageLayout = new QVBoxLayout(imageBox);
+
+    QLabel* imageHint = new QLabel(QStringLiteral(
+        "休息时从这个目录里随机挑一张图做背景（png / jpg / jpeg / bmp / gif）。"
+        "目录留空则使用软件内置图片。"), imageBox);
+    imageHint->setWordWrap(true);
+    imageLayout->addWidget(imageHint);
+
+    QHBoxLayout* imageRow = new QHBoxLayout;
+    restImageDirEdit = new QLineEdit(imageBox);
+    restImageDirEdit->setReadOnly(true);
+    restImageDirEdit->setPlaceholderText(QStringLiteral("未设置，使用内置图片"));
+    QPushButton* imageBrowseBtn = new QPushButton(QStringLiteral("选择目录…"), imageBox);
+    QPushButton* imageClearBtn = new QPushButton(QStringLiteral("恢复默认"), imageBox);
+    imageRow->addWidget(restImageDirEdit, 1);
+    imageRow->addWidget(imageBrowseBtn);
+    imageRow->addWidget(imageClearBtn);
+    imageLayout->addLayout(imageRow);
+
+    connect(imageBrowseBtn, &QPushButton::clicked, this, [this]() {
+        const QString initial = restImageDirEdit->text().isEmpty() ? QDir::homePath()
+                                                                  : restImageDirEdit->text();
+        const QString dir = QFileDialog::getExistingDirectory(
+            this, QStringLiteral("选择休息图片目录"), initial, QFileDialog::ShowDirsOnly);
+        if (dir.isEmpty())
+            return;
+        restImageDirEdit->setText(QDir::toNativeSeparators(dir));
+    });
+    connect(imageClearBtn, &QPushButton::clicked, this, [this]() {
+        restImageDirEdit->clear();   // 保存后即回退到内置图
+        restImageDirEdit->setPlaceholderText(QStringLiteral("未设置，使用内置图片"));
+    });
+
+    layout->addWidget(imageBox);
+
     layout->addStretch();
     return page;
 }
@@ -296,6 +334,8 @@ void SettingsDialog::saveSettings() {
     settings.setValue("videoVolume", videoVolumeSlider->value());
     if (autoStartCheck)
         settings.setValue("autoStart", autoStartCheck->isChecked());
+    if (restImageDirEdit)
+        settings.setValue("restImageDir", restImageDirEdit->text());
 }
 
 void SettingsDialog::loadSettings() {
@@ -308,6 +348,8 @@ void SettingsDialog::loadSettings() {
     videoVolumeSlider->setValue(settings.value("videoVolume", 80).toInt());
     if (autoStartCheck)
         autoStartCheck->setChecked(settings.value("autoStart", true).toBool());
+    if (restImageDirEdit)
+        restImageDirEdit->setText(settings.value("restImageDir", "").toString());
 }
 
 QWidget* SettingsDialog::createVaultTab() {

@@ -1,4 +1,4 @@
-#include "ReminderWindow.h"
+ï»¿#include "ReminderWindow.h"
 
 #define NOMINMAX
 #include <windows.h>
@@ -18,53 +18,60 @@
 namespace {
 const UINT HOTKEY_ID = 0x5245;    // hotkey id for Ctrl+Alt+Shift+Del
 }
-// ¹¹Ôìº¯Êı£º³õÊ¼»¯ÌáĞÑ´°¿Ú
+// æ„é€ å‡½æ•°ï¼šåˆå§‹åŒ–æé†’çª—å£
 /**
- * @param parent ¸¸´°¿Ú£¬ÓÃÓÚÈ·¶¨ÔÚ´°¿Ú²ã¼¶½á¹¹ÖĞµÄÎ»ÖÃ
+ * @param parent çˆ¶çª—å£ï¼Œç”¨äºç¡®å®šåœ¨çª—å£å±‚çº§ç»“æ„ä¸­çš„ä½ç½®
  */
 ReminderWindow::ReminderWindow(QWidget* parent)
     : QWidget(parent) {
-    // ÉèÖÃ´°¿ÚÎªÎŞ±ß¿ò²¢Ê¼ÖÕ±£³ÖÔÚ×î¶¥²ã£¬ÒÔÈ·±£ÌáĞÑĞÅÏ¢¿É¼û
+    // è®¾ç½®çª—å£ä¸ºæ— è¾¹æ¡†å¹¶å§‹ç»ˆä¿æŒåœ¨æœ€é¡¶å±‚ï¼Œä»¥ç¡®ä¿æé†’ä¿¡æ¯å¯è§
     setWindowFlags(Qt::FramelessWindowHint | Qt::WindowStaysOnTopHint);
-    // ÉèÖÃ´°¿Ú±³¾°Îª°ëÍ¸Ã÷£¬ÒÔÊÊÓ¦ÌáĞÑ´°¿ÚµÄÊÓ¾õĞ§¹û
+    // è®¾ç½®çª—å£èƒŒæ™¯ä¸ºåŠé€æ˜ï¼Œä»¥é€‚åº”æé†’çª—å£çš„è§†è§‰æ•ˆæœ
     setAttribute(Qt::WA_TranslucentBackground);
-    // ÉèÖÃ´°¿Ú´óĞ¡Îª×ÀÃæ´óĞ¡£¬Ê¹ÌáĞÑ´°¿ÚÄÜ¸²¸ÇÕû¸öÆÁÄ»
+    // è®¾ç½®çª—å£å¤§å°ä¸ºæ¡Œé¢å¤§å°ï¼Œä½¿æé†’çª—å£èƒ½è¦†ç›–æ•´ä¸ªå±å¹•
     setFixedSize(QApplication::desktop()->screenGeometry().size());
     setAttribute(Qt::WA_DeleteOnClose); // auto-delete on close to avoid leaks
 
-    // ÉèÖÃÓÃ»§½çÃæ×é¼ş£¬³õÊ¼»¯½çÃæ
+    // è®¾ç½®ç”¨æˆ·ç•Œé¢ç»„ä»¶ï¼Œåˆå§‹åŒ–ç•Œé¢
     setupUI();
-    // Á¬½ÓĞÅºÅºÍ²Û£¬ÒÔ±ãÏìÓ¦ÓÃ»§²Ù×÷
+    // è¿æ¥ä¿¡å·å’Œæ§½ï¼Œä»¥ä¾¿å“åº”ç”¨æˆ·æ“ä½œ
     connectSignals();
 }
 
-// ÉèÖÃÌáĞÑ´°¿ÚµÄÓÃ»§½çÃæ
+// è®¾ç½®æé†’çª—å£çš„ç”¨æˆ·ç•Œé¢
 void ReminderWindow::setupUI() {
-    // ÉèÖÃ±³¾°
+    // è®¾ç½®èƒŒæ™¯
     setupBackground();
-    // ÉèÖÃ¸²¸Ç²ã
+    // è®¾ç½®è¦†ç›–å±‚
     setupOverlay();
-    // ½«¸²¸Ç²ã¾ÓÖĞ
+    // å°†è¦†ç›–å±‚å±…ä¸­
     centerOverlay();
 }
 
 QString ReminderWindow::getRandomBackgroundImagePath() const
 {
-    // »ñÈ¡³ÌĞòËùÔÚÄ¿Â¼ÏÂµÄbackgroundImg×ÓÄ¿Â¼
-    QString bgDir = QCoreApplication::applicationDirPath() + "/backgroundImg";
-    QDir dir(bgDir);
+    // ç›®å½•ä¼˜å…ˆçº§ï¼šè®¾ç½®é‡ŒæŒ‡å®šçš„ç›®å½• â†’ ç¨‹åºç›®å½•ä¸‹çš„ backgroundImg â†’ å†…ç½®å›¾
+    QStringList candidateDirs;
 
-    // ÉèÖÃÖ§³ÖµÄÍ¼Æ¬¸ñÊ½¹ıÂËÆ÷
+    QSettings settings(QStringLiteral("MyCompany"), QStringLiteral("RestReminderApp"));
+    const QString configured = QDir::fromNativeSeparators(
+        settings.value(QStringLiteral("restImageDir")).toString().trimmed());
+    if (!configured.isEmpty())
+        candidateDirs << configured;
+
+    candidateDirs << QCoreApplication::applicationDirPath() + QStringLiteral("/backgroundImg");
+
+    // è®¾ç½®æ”¯æŒçš„å›¾ç‰‡æ ¼å¼è¿‡æ»¤å™¨
     QStringList filters;
     filters << "*.png" << "*.jpg" << "*.jpeg" << "*.bmp" << "*.gif";
 
-    // »ñÈ¡Ä¿Â¼ÏÂËùÓĞÍ¼Æ¬ÎÄ¼ş
-    QFileInfoList fileList = dir.entryInfoList(filters, QDir::Files);
+    for (const QString& bgDir : candidateDirs) {
+        QDir dir(bgDir);
+        if (!dir.exists())
+            continue;
 
-    if (!fileList.isEmpty()) {
-        // Ëæ»úÑ¡ÔñÒ»ÕÅÍ¼Æ¬
-        // only keep images that decode successfully (skip corrupt files),
-        // then pick one of them at random
+        // åªä¿ç•™èƒ½æˆåŠŸè§£ç çš„å›¾ç‰‡ï¼Œè·³è¿‡æŸåæ–‡ä»¶ï¼Œå†éšæœºæŒ‘ä¸€å¼ 
+        QFileInfoList fileList = dir.entryInfoList(filters, QDir::Files);
         QStringList loadable;
         for (const QFileInfo& fi : fileList) {
             if (!QPixmap(fi.absoluteFilePath()).isNull()) {
@@ -78,36 +85,36 @@ QString ReminderWindow::getRandomBackgroundImagePath() const
         }
     }
 
-    // Èç¹ûÃ»ÓĞÕÒµ½Í¼Æ¬£¬·µ»Ø¿Õ×Ö·û´®
+    // æ²¡é…ç½®ã€ç›®å½•ä¸å­˜åœ¨æˆ–é‡Œé¢æ²¡æœ‰å¯ç”¨å›¾ç‰‡ï¼Œè¿”å›ç©ºå­—ç¬¦ä¸²ç”±è°ƒç”¨æ–¹å›é€€åˆ°å†…ç½®å›¾
     return QString();
 }
 
 /**
- * ÉèÖÃÌáĞÑ´°¿ÚµÄ±³¾°Í¼Æ¬¡£
+ * è®¾ç½®æé†’çª—å£çš„èƒŒæ™¯å›¾ç‰‡ã€‚
  * 
- * ´Ëº¯ÊıÍ¨¹ı´´½¨Ò»¸öQLabel¶ÔÏó²¢ÉèÖÃÆäÊôĞÔÀ´ÊµÏÖ±³¾°µÄÏÔÊ¾¡£
- * ËüÊ¹ÓÃ×ÊÔ´ÎÄ¼şÖĞµÄÍ¼Æ¬×÷Îª±³¾°£¬²¢È·±£Í¼Æ¬¸ù¾İ´°¿Ú´óĞ¡½øĞĞÆ½»¬Ëõ·Å¡£
+ * æ­¤å‡½æ•°é€šè¿‡åˆ›å»ºä¸€ä¸ªQLabelå¯¹è±¡å¹¶è®¾ç½®å…¶å±æ€§æ¥å®ç°èƒŒæ™¯çš„æ˜¾ç¤ºã€‚
+ * å®ƒä½¿ç”¨èµ„æºæ–‡ä»¶ä¸­çš„å›¾ç‰‡ä½œä¸ºèƒŒæ™¯ï¼Œå¹¶ç¡®ä¿å›¾ç‰‡æ ¹æ®çª—å£å¤§å°è¿›è¡Œå¹³æ»‘ç¼©æ”¾ã€‚
  */
 void ReminderWindow::setupBackground() {
-    // ´´½¨Ò»¸öQLabel¶ÔÏóÓÃÓÚÏÔÊ¾±³¾°Í¼Æ¬
+    // åˆ›å»ºä¸€ä¸ªQLabelå¯¹è±¡ç”¨äºæ˜¾ç¤ºèƒŒæ™¯å›¾ç‰‡
     background = new QLabel(this);
-    // ³¢ÊÔ»ñÈ¡Ëæ»ú±³¾°Í¼Æ¬Â·¾¶
+    // å°è¯•è·å–éšæœºèƒŒæ™¯å›¾ç‰‡è·¯å¾„
     QString randomImagePath = getRandomBackgroundImagePath();
     if (!randomImagePath.isEmpty()) {
-        // Ê¹ÓÃËæ»úÑ¡ÔñµÄÍ¼Æ¬
+        // ä½¿ç”¨éšæœºé€‰æ‹©çš„å›¾ç‰‡
         background->setPixmap(QPixmap(randomImagePath)
             .scaled(size(), Qt::IgnoreAspectRatio, Qt::SmoothTransformation));
     }
     else {
-        // ÉèÖÃQLabelµÄPixmap£¬Ê¹ÓÃ×ÊÔ´ÎÄ¼şÖĞµÄÍ¼Æ¬£¬²¢¸ù¾İ´°¿Ú´óĞ¡½øĞĞÆ½»¬Ëõ·Å
-        background->setPixmap(QPixmap(":/RestReminder/Resources/bjt.png")
+        // è®¾ç½®QLabelçš„Pixmapï¼Œä½¿ç”¨èµ„æºæ–‡ä»¶ä¸­çš„å›¾ç‰‡ï¼Œå¹¶æ ¹æ®çª—å£å¤§å°è¿›è¡Œå¹³æ»‘ç¼©æ”¾
+        background->setPixmap(QPixmap(":/RestReminder/Resources/bjt.jpg")
             .scaled(size(), Qt::IgnoreAspectRatio, Qt::SmoothTransformation));
     }    
     
-    // ÉèÖÃQLabelµÄÄÚÈİËõ·ÅÊôĞÔ£¬ÒÔÈ·±£Í¼Æ¬¿ÉÒÔ×ÔÊÊÓ¦´°¿Ú´óĞ¡
+    // è®¾ç½®QLabelçš„å†…å®¹ç¼©æ”¾å±æ€§ï¼Œä»¥ç¡®ä¿å›¾ç‰‡å¯ä»¥è‡ªé€‚åº”çª—å£å¤§å°
     background->setScaledContents(true);
     
-    // ¹Ì¶¨QLabelµÄ´óĞ¡ÒÔÆ¥Åä´°¿Ú´óĞ¡
+    // å›ºå®šQLabelçš„å¤§å°ä»¥åŒ¹é…çª—å£å¤§å°
     background->setFixedSize(size());
 
     // compute average brightness of the background image so text color can adapt
@@ -123,37 +130,37 @@ void ReminderWindow::setupBackground() {
     avgBrightness = (count > 0) ? static_cast<int>(sum / count) : 128;
 }
 
-// ÉèÖÃÌáĞÑ´°¿ÚµÄÕÚÕÖ²ã
+// è®¾ç½®æé†’çª—å£çš„é®ç½©å±‚
 void ReminderWindow::setupOverlay() {
-    // ´´½¨ÕÚÕÖ²ã widget
+    // åˆ›å»ºé®ç½©å±‚ widget
     overlay = new QWidget(this);
-    // ÉèÖÃÕÚÕÖ²ãµÄ¹Ì¶¨´óĞ¡
+    // è®¾ç½®é®ç½©å±‚çš„å›ºå®šå¤§å°
     overlay->setFixedSize(500, 300);
-    // ÉèÖÃÕÚÕÖ²ãµÄÑùÊ½±í£º±³¾°Í¸Ã÷
+    // è®¾ç½®é®ç½©å±‚çš„æ ·å¼è¡¨ï¼šèƒŒæ™¯é€æ˜
     overlay->setStyleSheet(R"(
         background-color: rgba(0, 0, 0, 0);
         border-radius: 20px;
     )");
 
-    // ´´½¨ÌáÊ¾±êÇ©£¨ÎÄ°¸°´Êµ¼ÊÉèÖÃ¶¯Ì¬Éú³É£©
+    // åˆ›å»ºæç¤ºæ ‡ç­¾ï¼ˆæ–‡æ¡ˆæŒ‰å®é™…è®¾ç½®åŠ¨æ€ç”Ÿæˆï¼‰
     QSettings tipSettings("MyCompany", "RestReminderApp");
     const int workMinutes = tipSettings.value("interval", 60).toInt();
     const int restMinutes = tipSettings.value("restMinutes", 5).toInt();
     tip = new QLabel(QString::fromUtf8("\xE6\x82\xA8\xE5\xB7\xB2\xE8\xBF\x9E\xE7\xBB\xAD\xE5\xB7\xA5\xE4\xBD\x9C%1\xE5\x88\x86\xE9\x92\x9F\xEF\xBC\x8C\xE8\xAF\xB7\xE4\xBC\x91\xE6\x81\xAF%2\xE5\x88\x86\xE9\x92\x9F\xEF\xBC\x81")
                      .arg(workMinutes).arg(restMinutes), overlay);
-    // ÉèÖÃÌáÊ¾±êÇ©µÄÑùÊ½±í£ºÎÄ×ÖÑÕÉ«¸ù¾İ±³¾°ÁÁ¶È×Ô¶¯ÊÊÅä
+    // è®¾ç½®æç¤ºæ ‡ç­¾çš„æ ·å¼è¡¨ï¼šæ–‡å­—é¢œè‰²æ ¹æ®èƒŒæ™¯äº®åº¦è‡ªåŠ¨é€‚é…
     const QString tipColor = (avgBrightness < 128) ? QStringLiteral("#FFFFFF") : QStringLiteral("#333333");
     tip->setStyleSheet(QString("color: %1; font-size: 22px; font-weight: bold;").arg(tipColor));
-    // ÉèÖÃÌáÊ¾±êÇ©µÄÎÄ×Ö¶ÔÆë·½Ê½Îª¾ÓÖĞ
+    // è®¾ç½®æç¤ºæ ‡ç­¾çš„æ–‡å­—å¯¹é½æ–¹å¼ä¸ºå±…ä¸­
     tip->setAlignment(Qt::AlignCenter);
 
-    // ´´½¨´¹Ö±²¼¾Ö¹ÜÀíÆ÷
+    // åˆ›å»ºå‚ç›´å¸ƒå±€ç®¡ç†å™¨
     QVBoxLayout* overlayLayout = new QVBoxLayout(overlay);
-    // ÉèÖÃ²¼¾Ö¹ÜÀíÆ÷µÄÄÚÈİ±ß¾à
+    // è®¾ç½®å¸ƒå±€ç®¡ç†å™¨çš„å†…å®¹è¾¹è·
     overlayLayout->setContentsMargins(30, 40, 30, 30);
-    // ÉèÖÃ²¼¾Ö¹ÜÀíÆ÷µÄÔªËØ¼ä¾à
+    // è®¾ç½®å¸ƒå±€ç®¡ç†å™¨çš„å…ƒç´ é—´è·
     overlayLayout->setSpacing(30);
-    // ½«ÌáÊ¾±êÇ©Ìí¼Óµ½²¼¾ÖÖĞ
+    // å°†æç¤ºæ ‡ç­¾æ·»åŠ åˆ°å¸ƒå±€ä¸­
     overlayLayout->addWidget(tip);
 
     // rest countdown label (color adapts to background brightness)
@@ -165,30 +172,30 @@ void ReminderWindow::setupOverlay() {
 }
 
 /**
- * ½«ÌáĞÑ´°¿Ú¾ÓÖĞÏÔÊ¾ÔÚÆÁÄ»ÉÏ¡£
+ * å°†æé†’çª—å£å±…ä¸­æ˜¾ç¤ºåœ¨å±å¹•ä¸Šã€‚
  * 
- * ¸Ãº¯ÊıÍ¨¹ı´´½¨Ò»¸ö´¹Ö±²¼¾Ö¹ÜÀíÆ÷À´ÊµÏÖ´°¿ÚµÄ¾ÓÖĞÏÔÊ¾¡£Ê×ÏÈ£¬´´½¨Ò»¸öQVBoxLayout¶ÔÏó£¬
- * ²¢ÉèÖÃÆäÄÚÈİ±ß¾àÎª0£¬ÒÔÈ·±£²¼¾Ö¹ÜÀíÆ÷²»»áÔÚ´°¿Ú±ßÔµÌí¼ÓÈÎºÎ¶îÍâµÄ¿Õ¼ä¡£È»ºó£¬Í¨¹ı
- * Ìí¼ÓÉìËõÒò×ÓºÍÉèÖÃ´°¿Ú²¿¼şµÄ¶ÔÆë·½Ê½£¬½«overlay´°¿Ú²¿¼ş¾ÓÖĞÏÔÊ¾ÔÚ²¼¾Ö¹ÜÀíÆ÷ÖĞ¡£
- * ×îºó£¬½«´´½¨µÄ²¼¾Ö¹ÜÀíÆ÷ÉèÖÃÎªµ±Ç°´°¿ÚµÄ²¼¾Ö¡£
+ * è¯¥å‡½æ•°é€šè¿‡åˆ›å»ºä¸€ä¸ªå‚ç›´å¸ƒå±€ç®¡ç†å™¨æ¥å®ç°çª—å£çš„å±…ä¸­æ˜¾ç¤ºã€‚é¦–å…ˆï¼Œåˆ›å»ºä¸€ä¸ªQVBoxLayoutå¯¹è±¡ï¼Œ
+ * å¹¶è®¾ç½®å…¶å†…å®¹è¾¹è·ä¸º0ï¼Œä»¥ç¡®ä¿å¸ƒå±€ç®¡ç†å™¨ä¸ä¼šåœ¨çª—å£è¾¹ç¼˜æ·»åŠ ä»»ä½•é¢å¤–çš„ç©ºé—´ã€‚ç„¶åï¼Œé€šè¿‡
+ * æ·»åŠ ä¼¸ç¼©å› å­å’Œè®¾ç½®çª—å£éƒ¨ä»¶çš„å¯¹é½æ–¹å¼ï¼Œå°†overlayçª—å£éƒ¨ä»¶å±…ä¸­æ˜¾ç¤ºåœ¨å¸ƒå±€ç®¡ç†å™¨ä¸­ã€‚
+ * æœ€åï¼Œå°†åˆ›å»ºçš„å¸ƒå±€ç®¡ç†å™¨è®¾ç½®ä¸ºå½“å‰çª—å£çš„å¸ƒå±€ã€‚
  */
 void ReminderWindow::centerOverlay() {
-    // ´´½¨Ò»¸ö´¹Ö±²¼¾Ö¹ÜÀíÆ÷£¬ÓÃÓÚ¹ÜÀí´°¿Ú²¿¼şµÄ²¼¾Ö
+    // åˆ›å»ºä¸€ä¸ªå‚ç›´å¸ƒå±€ç®¡ç†å™¨ï¼Œç”¨äºç®¡ç†çª—å£éƒ¨ä»¶çš„å¸ƒå±€
     QVBoxLayout* mainLayout = new QVBoxLayout(this);
     
-    // ÉèÖÃ²¼¾Ö¹ÜÀíÆ÷µÄÄÚÈİ±ß¾àÎª0£¬ÒÔÈ·±£²¼¾Ö¹ÜÀíÆ÷²»»áÔÚ´°¿Ú±ßÔµÌí¼ÓÈÎºÎ¶îÍâµÄ¿Õ¼ä
+    // è®¾ç½®å¸ƒå±€ç®¡ç†å™¨çš„å†…å®¹è¾¹è·ä¸º0ï¼Œä»¥ç¡®ä¿å¸ƒå±€ç®¡ç†å™¨ä¸ä¼šåœ¨çª—å£è¾¹ç¼˜æ·»åŠ ä»»ä½•é¢å¤–çš„ç©ºé—´
     mainLayout->setContentsMargins(0, 0, 0, 0);
     
-    // ÔÚ²¼¾Ö¹ÜÀíÆ÷ÖĞÌí¼ÓÒ»¸öÉìËõÒò×Ó£¬ÓÃÓÚ½«´°¿Ú²¿¼ş¾ÓÖĞÏÔÊ¾
+    // åœ¨å¸ƒå±€ç®¡ç†å™¨ä¸­æ·»åŠ ä¸€ä¸ªä¼¸ç¼©å› å­ï¼Œç”¨äºå°†çª—å£éƒ¨ä»¶å±…ä¸­æ˜¾ç¤º
     mainLayout->addStretch();
     
-    // ½«overlay´°¿Ú²¿¼şÌí¼Óµ½²¼¾Ö¹ÜÀíÆ÷ÖĞ£¬²¢ÉèÖÃÆä¶ÔÆë·½Ê½ÎªË®Æ½¾ÓÖĞ
+    // å°†overlayçª—å£éƒ¨ä»¶æ·»åŠ åˆ°å¸ƒå±€ç®¡ç†å™¨ä¸­ï¼Œå¹¶è®¾ç½®å…¶å¯¹é½æ–¹å¼ä¸ºæ°´å¹³å±…ä¸­
     mainLayout->addWidget(overlay, 0, Qt::AlignHCenter);
     
-    // ÔÚ²¼¾Ö¹ÜÀíÆ÷ÖĞÔÙ´ÎÌí¼ÓÒ»¸öÉìËõÒò×Ó£¬ÓÃÓÚ½«´°¿Ú²¿¼ş¾ÓÖĞÏÔÊ¾
+    // åœ¨å¸ƒå±€ç®¡ç†å™¨ä¸­å†æ¬¡æ·»åŠ ä¸€ä¸ªä¼¸ç¼©å› å­ï¼Œç”¨äºå°†çª—å£éƒ¨ä»¶å±…ä¸­æ˜¾ç¤º
     mainLayout->addStretch();
     
-    // ½«´´½¨µÄ²¼¾Ö¹ÜÀíÆ÷ÉèÖÃÎªµ±Ç°´°¿ÚµÄ²¼¾Ö
+    // å°†åˆ›å»ºçš„å¸ƒå±€ç®¡ç†å™¨è®¾ç½®ä¸ºå½“å‰çª—å£çš„å¸ƒå±€
     setLayout(mainLayout);
 }
 

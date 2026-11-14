@@ -1,6 +1,6 @@
 <RCC>
     <qresource prefix="/RestReminder">
         <file>Resources/icon.ico</file>
-        <file>Resources/bjt.png</file>
+        <file>Resources/bjt.jpg</file>
     </qresource>
 </RCC>

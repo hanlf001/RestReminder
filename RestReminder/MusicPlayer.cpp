@@ -1,4 +1,4 @@
-#include "MusicPlayer.h"
+ï»¿#include "MusicPlayer.h"
 #include <QDir>
 #include <QFileInfoList>
 #include <QMediaContent>
@@ -46,7 +46,7 @@ void MusicPlayer::previous() {
     playlist->previous();
 }
 
-/* µ÷ÓÃ
+/* è°ƒç”¨
 MusicPlayer* player = new MusicPlayer(this);
 player->setMusicFolder("E:/MyMusic");
 player->play();

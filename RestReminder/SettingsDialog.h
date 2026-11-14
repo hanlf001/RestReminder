@@ -65,6 +65,7 @@ private:
 
     QLineEdit* vaultPathEdit = nullptr;
     QCheckBox* autoStartCheck = nullptr;
+    QLineEdit* restImageDirEdit = nullptr;   // 休息图片目录（留空=用内置图）
 };
 
 #endif // SETTINGSDIALOG_H

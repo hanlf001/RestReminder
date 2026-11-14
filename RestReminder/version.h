@@ -9,11 +9,11 @@
 
 #define APP_VERSION_MAJOR 1
 #define APP_VERSION_MINOR 0
-#define APP_VERSION_PATCH 1
+#define APP_VERSION_PATCH 2
 #define APP_VERSION_BUILD 0
 
-#define APP_VERSION_STR   "1.0.1"
-#define APP_VERSION_STR4  "1.0.1.0"   // 写进 exe 属性面板的四段式版本
+#define APP_VERSION_STR   "1.0.2"
+#define APP_VERSION_STR4  "1.0.2.0"   // 写进 exe 属性面板的四段式版本
 
 // 数值型版本，给 VERSIONINFO 用（逗号分隔，不能是字符串）
 #define APP_FILEVERSION   APP_VERSION_MAJOR, APP_VERSION_MINOR, APP_VERSION_PATCH, APP_VERSION_BUILD
