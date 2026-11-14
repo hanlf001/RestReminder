@@ -1,9 +1,12 @@
 ﻿#include "UpdateChecker.h"
 #include "version.h"
 
+#include <QAbstractButton>
 #include <QApplication>
 #include <QCryptographicHash>
+#include <QPushButton>
 #include <QDateTime>
+#include <QDesktopServices>
 #include <QDir>
 #include <QFile>
 #include <QFileInfo>
@@ -15,6 +18,7 @@
 #include <QSettings>
 #include <QStandardPaths>
 #include <QThread>
+#include <QUrl>
 
 #include <atomic>
 #include <functional>
@@ -270,6 +274,34 @@ QString manifestUrl() {
     return base + QStringLiteral("version.json");
 }
 
+// 更新服务器连不上时的兜底：跳到仓库的发行版页面，让用户手动下载
+bool hasDownloadPage() {
+    return !QString::fromLatin1(APP_REPO_URL).isEmpty();
+}
+
+void openDownloadPage() {
+    QDesktopServices::openUrl(QUrl(QString::fromLatin1(APP_REPO_URL) +
+                                   QStringLiteral("/releases/latest")));
+}
+
+// 连不上更新服务器时的提示：不硬报错，引导用户去下载页手动下载
+void showCheckFailure(QWidget* window, const QString& title, const QString& text,
+                      const QString& detail) {
+    QMessageBox box(window);
+    box.setWindowTitle(title);
+    box.setIcon(QMessageBox::Information);
+    box.setText(text);
+    if (!detail.isEmpty())
+        box.setInformativeText(detail);
+    QAbstractButton* openBtn = nullptr;
+    if (hasDownloadPage())
+        openBtn = box.addButton(QStringLiteral("打开下载页面"), QMessageBox::ActionRole);
+    box.addButton(QStringLiteral("关闭"), QMessageBox::RejectRole);
+    box.exec();
+    if (openBtn && box.clickedButton() == openBtn)
+        openDownloadPage();
+}
+
 // "1.0.10" 和 "1.0.9" 必须按数字比，不能按字符串比
 int compareVersions(const QString& a, const QString& b) {
     const QStringList pa = a.split(QLatin1Char('.'));
@@ -312,10 +344,12 @@ void UpdateChecker::check(bool silent) {
     const QString url = manifestUrl();
     if (url.isEmpty()) {
         if (!silent) {
-            QMessageBox::information(window_, QStringLiteral("检查更新"),
-                QStringLiteral("当前版本没有配置更新服务器地址。\n\n"
-                               "如果你是从源码自行编译的，可以在 version.h 里填 APP_UPDATE_URL，"
-                               "或在注册表 HKCU\\Software\\MyCompany\\RestReminderApp 下新建字符串值 updateUrl。"));
+            showCheckFailure(window_, QStringLiteral("检查更新"),
+                QStringLiteral("当前版本没有配置自动更新服务器。\n\n"
+                               "可以直接到项目的下载页面获取最新安装包。"),
+                QStringLiteral("源码自行编译时，可在 version.h 填 APP_UPDATE_URL，"
+                               "或在注册表 HKCU\\Software\\MyCompany\\RestReminderApp "
+                               "下新建字符串值 updateUrl。"));
         }
         return;
     }
@@ -342,9 +376,12 @@ void UpdateChecker::check(bool silent) {
 
 void UpdateChecker::handleManifest(bool ok, const QString& body, const QString& error, bool silent) {
     if (!ok) {
-        if (!silent)
-            QMessageBox::warning(window_, QStringLiteral("检查更新失败"),
-                QStringLiteral("无法获取更新信息。\n\n%1").arg(error));
+        if (!silent) {
+            showCheckFailure(window_, QStringLiteral("检查更新失败"),
+                QStringLiteral("无法获取更新信息，多半是网络连不上更新服务器。\n\n"
+                               "可以打开项目的下载页面手动获取最新安装包。"),
+                error);
+        }
         return;
     }
 

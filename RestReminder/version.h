@@ -9,11 +9,11 @@
 
 #define APP_VERSION_MAJOR 1
 #define APP_VERSION_MINOR 0
-#define APP_VERSION_PATCH 0
+#define APP_VERSION_PATCH 1
 #define APP_VERSION_BUILD 0
 
-#define APP_VERSION_STR   "1.0.0"
-#define APP_VERSION_STR4  "1.0.0.0"   // 写进 exe 属性面板的四段式版本
+#define APP_VERSION_STR   "1.0.1"
+#define APP_VERSION_STR4  "1.0.1.0"   // 写进 exe 属性面板的四段式版本
 
 // 数值型版本，给 VERSIONINFO 用（逗号分隔，不能是字符串）
 #define APP_FILEVERSION   APP_VERSION_MAJOR, APP_VERSION_MINOR, APP_VERSION_PATCH, APP_VERSION_BUILD
@@ -30,6 +30,6 @@
 
 // 自动更新：version.json 所在目录，例如 "https://example.com/restreminder/"
 // 程序会请求 <该地址>/version.json；留空则"检查更新"提示未配置。
-#define APP_UPDATE_URL ""
+#define APP_UPDATE_URL "http://8.163.42.23:8090/"
 
 #endif // RESTREMINDER_VERSION_H

@@ -116,11 +116,48 @@ https://your-bucket.oss-cn-hangzhou.aliyuncs.com/restreminder/
 
 把 `version.json` 的 `version` 和 `url` 改回旧版本即可。注意旧版本号比当前低时客户端会认为"已是最新"，所以回滚通常靠重新发一个更高版本号的旧功能包，或者手动发通知让用户重装。**别把 version.json 直接删掉**，否则客户端只会报"检查更新失败"。
 
-## 四、用阿里云分发
+## 四、更新分发（自建服务器）
 
-**不要把安装包放在 ECS 上直出。** 国内 ECS 出网带宽一般 1–5 Mbps，一个 100 MB 以上的包单用户要十几分钟，两三个人同时下就把带宽吃满，还会拖慢同机上的其他服务。
+当前实现：安装包和 `version.json` 放在自有服务器的 nginx 静态站上，端口 `8090`，目录 `/var/www/restreminder`。
 
-推荐：
+```
+http://8.163.42.23:8090/version.json                            更新清单，不缓存
+http://8.163.42.23:8090/RestReminder-1.0.1-win64-setup.exe      当前版本安装包
+http://8.163.42.23:8090/RestReminder-latest-win64-setup.exe     软链，手动下载用固定地址
+```
+
+nginx 站点是**独立配置文件** `/etc/nginx/conf.d/restreminder.conf`，与同机其他站点互不影响：
+
+```nginx
+server {
+    listen 8090;
+    server_name _;
+    root /var/www/restreminder;
+    charset utf-8;
+    location = /version.json {
+        add_header Cache-Control "no-cache, no-store, must-revalidate";
+        try_files $uri =404;
+    }
+    location / {
+        add_header Cache-Control "public, max-age=600";
+        try_files $uri =404;
+    }
+}
+```
+
+发版一条命令，自动算 SHA256、上传、重写清单、维护 latest 软链并回读校验：
+
+```powershell
+.\installer\publish-update.ps1 -Version 1.0.1 -Notes "1. 修复 xxx`n2. 新增 yyy"
+```
+
+几个要点：
+
+- 下载速度取决于服务器出网带宽。1–5 Mbps 时 67 MB 的包要 2–9 分钟，多人同时下会互相拖慢；流量真起来了再换 OSS + CDN，客户端只认 `APP_UPDATE_URL` 和 `version.json`，换源不用改代码。
+- 目前是 **HTTP**（没有域名和证书）。配置里的 `sha256` 是防中间人篡改的兜底。拿到已备案域名后换成 443 + 证书，再把 `version.json` 的 `url` 改 https 即可。
+- 云安全组必须放行 8090，否则客户端"检查更新"会超时（程序会引导用户去下载页）。
+
+### 可选：换 OSS + CDN
 
 1. 安装包和 `version.json` 都传 **OSS**，用 OSS 自带域名 + CDN 回源
 2. CDN 缓存 `version.json` 设成**不缓存或极短缓存**（60 秒），否则发版后客户端要等缓存过期才看到新版本

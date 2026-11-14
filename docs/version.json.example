@@ -1,6 +1,7 @@
 {
   "version": "1.0.1",
-  "url": "https://your-bucket.oss-cn-hangzhou.aliyuncs.com/restreminder/RestReminder-1.0.1-win64-setup.exe",
+  "url": "http://8.163.42.23:8090/RestReminder-1.0.1-win64-setup.exe",
   "sha256": "0000000000000000000000000000000000000000000000000000000000000000",
-  "notes": "1. 修复音乐删除不進回收站的问题\n2. 新增开机自启开关\n3. 媒体键改用系统热键注册"
+  "notes": "1. 检查更新改用系统代理\n2. 新增开启自启开关\n3. 媒体键改用系统热键注册",
+  "date": "2026-11-14"
 }

@@ -26,6 +26,13 @@
 
 发行包见本仓库的 [Releases](../../releases) 页面。
 
+国内访问 GitHub 慢或打不开时，用项目自建的分发地址（与 GitHub 上的安装包内容一致）：
+
+- 最新安装包：<http://8.163.42.23:8090/RestReminder-latest-win64-setup.exe>
+- 更新清单：<http://8.163.42.23:8090/version.json>
+
+程序默认就从该地址检查更新；如果你自己搭了镜像，可在注册表 `HKCU\Software\MyCompany\RestReminderApp` 下新建字符串值 `updateUrl` 指向你的 `version.json` 目录。
+
 **安装版**（推荐）：下载 `RestReminder-<版本>-win64-setup.exe` 双击安装。装在当前用户目录 `%LOCALAPPDATA%\Programs\RestReminder`，不请求管理员权限；卸载走"设置 → 应用"，会自动清掉注册表里的自启项与设置项。
 
 **绿色版**：解压后直接运行 `RestReminder.exe`，程序常驻托盘，不弹主窗口。
