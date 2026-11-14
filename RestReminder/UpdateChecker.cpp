@@ -65,8 +65,16 @@ bool prepareRequest(const QString& url, Handle* session, Handle* conn, Handle* r
     if (path.empty())
         path = L"/";
 
-    session->h = WinHttpOpen(L"RestReminder-Updater/1.0", WINHTTP_ACCESS_TYPE_DEFAULT_PROXY,
+    // AUTOMATIC_PROXY 会读取系统代理设置（PAC / WinINET，Clash 之类开"系统代理"就能生效），
+    // DEFAULT_PROXY 读的是 WinHTTP 机器级配置，通常为空、等于直连，
+    // 在国内直连 github.com 基本超时，所以优先用自动代理。
+    session->h = WinHttpOpen(L"RestReminder-Updater/1.0", WINHTTP_ACCESS_TYPE_AUTOMATIC_PROXY,
                              WINHTTP_NO_PROXY_NAME, WINHTTP_NO_PROXY_BYPASS, 0);
+    if (!session->h) {
+        // 老系统不支持 AUTOMATIC_PROXY 时退回默认配置
+        session->h = WinHttpOpen(L"RestReminder-Updater/1.0", WINHTTP_ACCESS_TYPE_DEFAULT_PROXY,
+                                 WINHTTP_NO_PROXY_NAME, WINHTTP_NO_PROXY_BYPASS, 0);
+    }
     if (!session->h) {
         *error = lastErrorText(QStringLiteral("初始化网络失败"));
         return false;
