@@ -1,4 +1,4 @@
-<#
+﻿<#
 生成 RestReminder 发布包（一条命令走完 编译 → 组装 → 打包）：
 
     powershell -ExecutionPolicy Bypass -File installer\build-release.ps1
