@@ -46,13 +46,17 @@ powershell -ExecutionPolicy Bypass -File installer\build-release.ps1
 | 安装位置 | `%LOCALAPPDATA%\Programs\RestReminder`，用户级，**不请求管理员权限** |
 | 快捷方式 | 开始菜单固定创建；桌面由用户勾选 |
 | 卸载 | 程序目录整个删除（含程序自己写进去的文件、绿色版覆盖安装留下的旧文件）；自动清 `HKCU\...\CurrentVersion\Run` 下的 `RestReminder` 值 |
-| 设置 | `HKCU\Software\MyCompany\RestReminderApp`（`QSettings`）**默认保留**，因为里面存着用户自定义的密码库路径 `vaultPath` |
-| 用户数据 | `%APPDATA%\Rest Reminder`（密码库/播放列表/最近播放）与 `%LOCALAPPDATA%\Rest Reminder`（扫描缓存）**先询问再删**，默认"否"；自动更新下载的 `updates` 缓存无条件清掉 |
-| 静默卸载 | `/VERYSILENT` 不弹窗、不删设置与用户数据，只清程序目录和自启项 |
+| 设置 | `HKCU\Software\MyCompany\RestReminderApp`（`QSettings`）**永不删除**，因为里面存着用户自定义的密码库路径 `vaultPath` |
+| 密码库 | **卸载绝不删除**：`vault.dat`、`vault.dat.bak`，以及用户放在自定义位置的密码库，全部原样保留（即使界面选"清理数据"也不删） |
+| 可再生数据 | 播放列表 `music_playlists.json`、最近播放 `music_recent.json`、扫描缓存 `music_scan_cache.json` 先询问后清理，默认"否"；自动更新的 `updates` 下载缓存无条件清掉 |
+| 静默卸载 | `/VERYSILENT` 不弹窗、什么数据都不清，只清程序目录和自启项 |
 | 覆盖升级 | `CloseApplications=yes`，Setup 用 Restart Manager 关闭占用文件的进程 |
 
-> 教训（1.0.0 期间踩过）：早期版本在卸载时无条件 `RegDeleteKeyIncludingSubkeys` 掉整个 `QSettings` 键，用户把密码库放到了自定义路径的话，重装后程序回退到默认空库，看起来像"密码全丢了"。现在只有在用户确认删除数据时才清这个键。
+> **密码库保护规则（脚本里写死的硬约束）**：卸载流程只删除上面列出的可再生文件，删除动作一律按文件名白名单执行，不做整目录 `DelTree`；数据目录用 `RemoveDir` 收尾，目录里还有文件（例如密码库）时会失败并保留，因此 `vault.dat` 在任何路径下都不会被卸载程序删掉。
 >
+> 教训（1.0.0 期间踩过）：早期版本在卸载时无条件 `RegDeleteKeyIncludingSubkeys` 掉整个 `QSettings` 键，用户把密码库放到了自定义路径的话，重装后程序回退到默认空库，看起来像"密码全丢了"。现在这个键永不删除，程序还会额外写 `vault_path.txt` 指针做兜底。
+>
+> 实测验证：用一个数据目录指向 `Rest Reminder-TEST` 的测试构建，强制走"清理数据"分支，结果播放列表/最近播放/扫描缓存/更新包全部删除，`vault.dat`（18 B 假数据）与 `vault.dat.bak`（17 B）内容不变、原样保留。
 > 密码库默认在 `%APPDATA%\Rest Reminder\vault.dat`；改过位置的，实际文件在设置里显示的路径（注册表 `vaultPath`）。卸载对话框的默认按钮是"否"。
 
 ## 三、自动更新

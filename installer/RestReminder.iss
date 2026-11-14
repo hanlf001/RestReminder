@@ -75,7 +75,21 @@ Type: filesandordirs; Name: "{localappdata}\Rest Reminder\updates"
 
 [Code]
 
-{ 卸载收尾：清掉程序自己写的注册表项，并按用户意愿处理数据目录 }
+{ 卸载收尾：清程序自写的注册表项 + 清理可再生数据，密码库一律不动 }
+
+procedure DeleteDataFile(const FileName: String);
+begin
+  if FileExists(FileName) then
+    DeleteFile(FileName);
+end;
+
+{ 只在目录已经空了才删除：里面还有文件（例如密码库）就原样保留 }
+procedure RemoveDirIfEmpty(const Dir: String);
+begin
+  if DirExists(Dir) then
+    RemoveDir(Dir);
+end;
+
 procedure CurUninstallStepChanged(CurUninstallStep: TUninstallStep);
 var
   DataDir, LocalDir, AskText, KeepText: String;
@@ -87,42 +101,48 @@ begin
   RegDeleteValue(HKEY_CURRENT_USER,
     'Software\Microsoft\Windows\CurrentVersion\Run', 'RestReminder');
 
-  { 注意：QSettings 里除了界面配置，还存着用户自己改过的密码库路径 vaultPath。
-    绝不能无条件删这个键——删了之后重装会回退到默认空库，用户会以为密码全丢了。
-    只有用户明确选择「删除用户数据」时才清掉，见下面的 IDYES 分支。 }
+  { ================= 硬规则 =================
+    1. 卸载绝不删除任何 vault 文件：vault.dat、vault.dat.bak、
+       以及用户放在自定义位置的密码库，全部原样保留。
+    2. 卸载绝不删除 QSettings（HKCU\Software\MyCompany\RestReminderApp），
+       因为里面存着自定义密码库路径 vaultPath。曾经无条件删掉这个键，
+       重装后程序回退到默认空库，用户会以为密码全丢了。
+    3. 只清可再生的数据：播放列表、最近播放、扫描缓存、更新下载缓存。
+    ========================================= }
 
   DataDir := ExpandConstant('{userappdata}\Rest Reminder');
   LocalDir := ExpandConstant('{localappdata}\Rest Reminder');
   if not (DirExists(DataDir) or DirExists(LocalDir)) then
     Exit;
 
-  { 静默卸载（/SILENT 或 /VERYSILENT）不弹窗，也绝不删用户数据 }
+  { 静默卸载（/SILENT 或 /VERYSILENT）不弹窗，什么数据都不清 }
   if UninstallSilent() then
     Exit;
 
-  AskText := '是否同时删除本机上的用户数据和设置？' + #13#10 + #13#10
-    + '包括：界面设置、自定义的密码库路径、播放列表、最近播放、音乐扫描缓存，' + #13#10
-    + '以及本机数据目录里的密码库 vault.dat（如果有）。' + #13#10
-    + '密码库删除后无法恢复，除非你自己备份过。' + #13#10 + #13#10
-    + '如果密码库放在别的盘（曾改过密码库位置），选「否」保留设置最稳妥。' + #13#10
-    + '选「否」时程序目录仍会清干净，卸载结束后会告诉你哪些文件被保留。';
+  AskText := '是否清理本机上的播放列表、最近播放和音乐扫描缓存？' + #13#10 + #13#10
+    + '密码库一律不会被删除：vault.dat、vault.dat.bak 以及放在自定义位置的库都会原样保留。' + #13#10
+    + '界面设置和密码库路径也会保留，重新安装后可以接着用。' + #13#10 + #13#10
+    + '选「否」则这些文件也全部保留，程序目录照样会清理干净。';
 
   if MsgBox(AskText, mbConfirmation, MB_YESNO or MB_DEFBUTTON2) = IDYES then
   begin
-    DelTree(DataDir, True, True, True);
-    DelTree(LocalDir, True, True, True);
-    { 只有用户确认删除数据时，才连带清掉 QSettings（含自定义密码库路径）}
-    RegDeleteKeyIncludingSubkeys(HKEY_CURRENT_USER,
-      'Software\MyCompany\RestReminderApp');
+    DeleteDataFile(DataDir + '\music_playlists.json');
+    DeleteDataFile(DataDir + '\music_recent.json');
+    DeleteDataFile(LocalDir + '\music_scan_cache.json');
+    DelTree(LocalDir + '\updates', True, True, True);
+    { 目录里还剩密码库等文件时 RemoveDir 会失败，正好保留 }
+    RemoveDirIfEmpty(DataDir);
+    RemoveDirIfEmpty(LocalDir);
   end
   else
   begin
-    KeepText := '用户数据已保留，程序目录已经清理干净。' + #13#10 + #13#10;
+    KeepText := '没有删除任何数据，程序目录已经清理干净。' + #13#10 + #13#10
+      + '保留的位置：' + #13#10;
     if DirExists(DataDir) then
       KeepText := KeepText + '  ' + DataDir + #13#10;
     if DirExists(LocalDir) then
       KeepText := KeepText + '  ' + LocalDir + #13#10;
-    KeepText := KeepText + #13#10 + '确认不再需要时，直接删除上面这些文件夹即可。';
+    KeepText := KeepText + #13#10 + '密码库在设置里显示的路径上（默认是上面第一个目录里的 vault.dat）。';
     MsgBox(KeepText, mbInformation, MB_OK);
   end;
 end;

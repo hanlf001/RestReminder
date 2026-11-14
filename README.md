@@ -48,9 +48,9 @@
 | 音乐扫描缓存 | `%LOCALAPPDATA%\Rest Reminder\music_scan_cache.json` |
 
 - **主密码不可恢复**：主密码经 Argon2id 派生密钥，忘记主密码则 `vault.dat` 无法解密。请定期自行备份该文件。
-- **卸载**：安装版直接走"设置 → 应用"卸载。卸载程序会把程序目录整个删掉、移除开机自启项，然后询问是否一并删除用户数据；**默认选"否"**，设置和密码库都会保留。
-  如果曾经在设置里把密码库改到别的盘（比如 `D:\...\vault.dat`），务必选"否"——选"是"会连自定义路径的设置一起清掉，重装后程序会回退到默认空库。
-  绿色版删掉程序目录后，需要手动清理 `%APPDATA%\Rest Reminder`、`%LOCALAPPDATA%\Rest Reminder` 和注册表 `HKCU\Software\MyCompany\RestReminderApp`、`HKCU\Software\Microsoft\Windows\CurrentVersion\Run` 下的 `RestReminder`。
+- **卸载**：安装版直接走"设置 → 应用"卸载。卸载程序会把程序目录整个删掉、移除开机自启项，然后询问是否清理播放列表与缓存。
+  **密码库不会被卸载程序删除**：`vault.dat`、`vault.dat.bak` 以及你放在自定义位置（比如 `D:\...\vault.dat`）的库都原样保留，界面设置和密码库路径也保留，重装后直接接着用。
+  绿色版删掉程序目录后，需要手动清理 `%APPDATA%\Rest Reminder`、`%LOCALAPPDATA%\Rest Reminder` 和注册表 `HKCU\Software\MyCompany\RestReminderApp`、`HKCU\Software\Microsoft\Windows\CurrentVersion\Run` 下的 `RestReminder`——手动删除前请先备份 `vault.dat`。
 
 ## 已知问题
 
