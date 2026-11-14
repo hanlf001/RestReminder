@@ -135,6 +135,8 @@ server {
     root /var/www/restreminder;
     charset utf-8;
     location = /version.json {
+        default_type application/json;
+        charset_types application/json;
         add_header Cache-Control "no-cache, no-store, must-revalidate";
         try_files $uri =404;
     }
