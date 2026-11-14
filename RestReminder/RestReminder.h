@@ -9,6 +9,7 @@
 class MusicPlayerWidget;
 class PasswordVaultDialog;
 class UpdateChecker;
+class QMenu;
 
 class RestReminder : public QWidget {
     Q_OBJECT
@@ -29,6 +30,7 @@ private slots:
 
 private:
     void setupTrayIcon();
+    void rebuildTrayMenu();    // 按设置项重建托盘右键菜单（设置保存后立即调用）
     void startReminderTimer();
     void restartReminderTimer();
     void pauseReminderTimer(bool bySystem = false);
@@ -45,6 +47,7 @@ private:
     qint64 lastIdleMs = 0;            // 上次检查到的系统空闲毫秒数，用于判断有无新输入
     bool autoPausedBySystem = false;  // true 表示本次暂停是空闲自动触发，用户回来可自动恢复
     QSystemTrayIcon* trayIcon;
+    QMenu* trayMenu = nullptr;
     MusicPlayerWidget* musicPlayerWidget = nullptr;
     QPointer<PasswordVaultDialog> vaultDialog_;
     UpdateChecker* updater_ = nullptr;

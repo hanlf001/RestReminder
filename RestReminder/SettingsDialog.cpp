@@ -14,14 +14,16 @@
 #include <QTimer>
 #include <QMessageBox>
 #include <QCheckBox>
+#include <QKeySequenceEdit>
 #include "CryptoVault.h"
+#include "HotkeyUtil.h"
 
 SettingsDialog::SettingsDialog(QWidget* parent)
     : QDialog(parent)
 {
     setWindowTitle(QStringLiteral("设置"));
-    setMinimumSize(680, 520);
-    resize(680, 520);
+    setMinimumSize(680, 560);
+    resize(680, 560);
 
     QVBoxLayout* mainLayout = new QVBoxLayout(this);
 
@@ -30,6 +32,7 @@ SettingsDialog::SettingsDialog(QWidget* parent)
     tabs->addTab(createMusicTab(), QStringLiteral("音乐播放"));
     tabs->addTab(createVideoTab(), QStringLiteral("视频播放"));
     tabs->addTab(createVaultTab(), QStringLiteral("密码库"));
+    tabs->addTab(createTrayTab(), QStringLiteral("托盘菜单"));
     mainLayout->addWidget(tabs);
 
     QPushButton* okBtn = new QPushButton(QStringLiteral("确定"), this);
@@ -57,8 +60,8 @@ SettingsDialog::SettingsDialog(QWidget* parent)
         QByteArray geo = st.value("settingsWinGeo").toByteArray();
         if (!geo.isEmpty()) {
             restoreGeometry(geo);
-            if (width() < 680 || height() < 520) {
-                resize(qMax(width(), 680), qMax(height(), 520));
+            if (width() < 680 || height() < 560) {
+                resize(qMax(width(), 680), qMax(height(), 560));
             }
         }
     }
@@ -202,6 +205,55 @@ QWidget* SettingsDialog::createReminderTab() {
     ctrlLayout->addStretch();
     boxLayout->addLayout(ctrlLayout);
 
+    // 全屏提醒的强制退出快捷键（提醒窗全屏显示时按这个组合关闭）
+    QHBoxLayout* hotkeyLayout = new QHBoxLayout;
+    QLabel* hotkeyLabel = new QLabel(QStringLiteral("退出全屏提醒快捷键："), box);
+    exitHotkeyEdit = new QKeySequenceEdit(box);
+    exitHotkeyEdit->setToolTip(QStringLiteral(
+        "必须包含 Ctrl / Alt / Shift / Win 至少一个修饰键；"
+        "主键支持字母、数字、F1–F24 及常用功能键。"));
+    connect(exitHotkeyEdit, &QKeySequenceEdit::editingFinished, this, [this]() {
+        const QKeySequence seq = exitHotkeyEdit->keySequence();
+        if (seq.isEmpty())
+            return;  // 还没有录制
+        const QKeySequence first(seq[0]);  // 只取第一段组合
+        const QString text = first.toString(QKeySequence::PortableText);
+        const auto restoreSaved = [this]() {
+            QSettings st("MyCompany", "RestReminderApp");
+            exitHotkeyEdit->setKeySequence(QKeySequence::fromString(
+                st.value("reminderExitHotkey", HotkeyUtil::defaultText()).toString(),
+                QKeySequence::PortableText));
+        };
+        if (!HotkeyUtil::isValid(text)) {
+            QMessageBox::warning(this, QStringLiteral("快捷键无效"),
+                                 QStringLiteral("快捷键必须包含 Ctrl / Alt / Shift / Win 至少一个修饰键，"
+                                                "主键需为字母、数字、F1–F24 或常用功能键。\n"
+                                                "已恢复为上次保存的设置。"));
+            restoreSaved();
+            return;
+        }
+        // 试注册一次，提前发现被系统或其他程序占用的组合（例如 Ctrl+Alt+Del）
+        UINT mods = 0;
+        UINT vk = 0;
+        if (HotkeyUtil::parse(text, &mods, &vk)) {
+            QWidget probe;
+            HWND probeHwnd = reinterpret_cast<HWND>(probe.winId());
+            const UINT PROBE_ID = 0x7F01;
+            if (RegisterHotKey(probeHwnd, PROBE_ID, mods, vk) == 0) {
+                QMessageBox::warning(this, QStringLiteral("快捷键被占用"),
+                                     QStringLiteral("该快捷键已被系统或其他程序占用，请换一个组合。\n"
+                                                    "已恢复为上次保存的设置。"));
+                restoreSaved();
+                return;
+            }
+            UnregisterHotKey(probeHwnd, PROBE_ID);
+        }
+        exitHotkeyEdit->setKeySequence(first);  // 规范化为单段
+    });
+    hotkeyLayout->addWidget(hotkeyLabel);
+    hotkeyLayout->addWidget(exitHotkeyEdit, 1);
+    boxLayout->addLayout(hotkeyLayout);
+
     layout->addWidget(box);
 
     // 开机自启：关掉后主程序会删除注册表里的启动项
@@ -336,6 +388,29 @@ void SettingsDialog::saveSettings() {
         settings.setValue("autoStart", autoStartCheck->isChecked());
     if (restImageDirEdit)
         settings.setValue("restImageDir", restImageDirEdit->text());
+    if (exitHotkeyEdit) {
+        // 保存前再校验一次；无效或为空时写默认组合，保证提醒窗口总能注册成功
+        const QKeySequence seq = exitHotkeyEdit->keySequence();
+        QString text = HotkeyUtil::defaultText();
+        if (!seq.isEmpty()) {
+            const QString candidate =
+                QKeySequence(seq[0]).toString(QKeySequence::PortableText);
+            if (HotkeyUtil::isValid(candidate))
+                text = candidate;
+        }
+        settings.setValue("reminderExitHotkey", text);
+    }
+    // 托盘右键菜单显示项：保存后主窗口立即重建菜单
+    if (menuQuickPlayCheck)
+        settings.setValue("menuShowQuickPlay", menuQuickPlayCheck->isChecked());
+    if (menuMusicCheck)
+        settings.setValue("menuShowMusic", menuMusicCheck->isChecked());
+    if (menuVideoCheck)
+        settings.setValue("menuShowVideo", menuVideoCheck->isChecked());
+    if (menuVaultCheck)
+        settings.setValue("menuShowVault", menuVaultCheck->isChecked());
+    if (menuUpdateCheck)
+        settings.setValue("menuShowUpdate", menuUpdateCheck->isChecked());
 }
 
 void SettingsDialog::loadSettings() {
@@ -350,6 +425,57 @@ void SettingsDialog::loadSettings() {
         autoStartCheck->setChecked(settings.value("autoStart", true).toBool());
     if (restImageDirEdit)
         restImageDirEdit->setText(settings.value("restImageDir", "").toString());
+    if (exitHotkeyEdit) {
+        const QString savedText = settings.value("reminderExitHotkey",
+                                                 HotkeyUtil::defaultText()).toString();
+        const QKeySequence seq = QKeySequence::fromString(savedText, QKeySequence::PortableText);
+        exitHotkeyEdit->setKeySequence(
+            seq.isEmpty() ? QKeySequence::fromString(HotkeyUtil::defaultText(),
+                                                     QKeySequence::PortableText)
+                          : QKeySequence(seq[0]));
+    }
+    // 托盘右键菜单显示项，默认全开（与旧版本行为一致）
+    if (menuQuickPlayCheck)
+        menuQuickPlayCheck->setChecked(settings.value("menuShowQuickPlay", true).toBool());
+    if (menuMusicCheck)
+        menuMusicCheck->setChecked(settings.value("menuShowMusic", true).toBool());
+    if (menuVideoCheck)
+        menuVideoCheck->setChecked(settings.value("menuShowVideo", true).toBool());
+    if (menuVaultCheck)
+        menuVaultCheck->setChecked(settings.value("menuShowVault", true).toBool());
+    if (menuUpdateCheck)
+        menuUpdateCheck->setChecked(settings.value("menuShowUpdate", true).toBool());
+}
+
+QWidget* SettingsDialog::createTrayTab() {
+    QWidget* page = new QWidget(this);
+    QVBoxLayout* layout = new QVBoxLayout(page);
+
+    QGroupBox* box = new QGroupBox(QStringLiteral("右键菜单显示项"), page);
+    QVBoxLayout* boxLayout = new QVBoxLayout(box);
+
+    QLabel* hint = new QLabel(
+        QStringLiteral("取消勾选的功能不会出现在托盘右键菜单里，功能本身仍然保留。\n"
+                       "“设置”“关于”“退出”不在此列，始终显示，保证随时能改设置、能退出程序。"),
+        box);
+    hint->setWordWrap(true);
+    boxLayout->addWidget(hint);
+
+    menuQuickPlayCheck = new QCheckBox(QStringLiteral("播放音乐 / 暂停音乐（托盘快捷播放，不打开窗口）"), box);
+    menuMusicCheck = new QCheckBox(QStringLiteral("音乐播放器"), box);
+    menuVideoCheck = new QCheckBox(QStringLiteral("视频播放器"), box);
+    menuVaultCheck = new QCheckBox(QStringLiteral("密码库"), box);
+    menuUpdateCheck = new QCheckBox(QStringLiteral("检查更新"), box);
+
+    boxLayout->addWidget(menuQuickPlayCheck);
+    boxLayout->addWidget(menuMusicCheck);
+    boxLayout->addWidget(menuVideoCheck);
+    boxLayout->addWidget(menuVaultCheck);
+    boxLayout->addWidget(menuUpdateCheck);
+
+    layout->addWidget(box);
+    layout->addStretch();
+    return page;
 }
 
 QWidget* SettingsDialog::createVaultTab() {

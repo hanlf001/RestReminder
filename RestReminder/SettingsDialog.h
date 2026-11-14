@@ -12,6 +12,7 @@ class QLabel;
 class QTimer;
 class QPushButton;
 class QCheckBox;
+class QKeySequenceEdit;
 
 class SettingsDialog : public QDialog {
     Q_OBJECT
@@ -42,6 +43,7 @@ private:
     QWidget* createMusicTab();
     QWidget* createVideoTab();
     QWidget* createVaultTab();
+    QWidget* createTrayTab();
 
     void refreshRemainingTime();
     void updatePauseButtonText();
@@ -66,6 +68,12 @@ private:
     QLineEdit* vaultPathEdit = nullptr;
     QCheckBox* autoStartCheck = nullptr;
     QLineEdit* restImageDirEdit = nullptr;   // 休息图片目录（留空=用内置图）
+    QKeySequenceEdit* exitHotkeyEdit = nullptr;  // 全屏提醒强制退出快捷键
+    QCheckBox* menuQuickPlayCheck = nullptr;     // 托盘菜单：快捷播放音乐
+    QCheckBox* menuMusicCheck = nullptr;         // 托盘菜单：音乐播放器
+    QCheckBox* menuVideoCheck = nullptr;         // 托盘菜单：视频播放器
+    QCheckBox* menuVaultCheck = nullptr;         // 托盘菜单：密码库
+    QCheckBox* menuUpdateCheck = nullptr;        // 托盘菜单：检查更新
 };
 
 #endif // SETTINGSDIALOG_H

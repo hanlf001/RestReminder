@@ -14,9 +14,11 @@
 #include <QTimer>
 #include <QSettings>
 #include <QImage>
+#include <QKeySequence>
+#include "HotkeyUtil.h"
 
 namespace {
-const UINT HOTKEY_ID = 0x5245;    // hotkey id for Ctrl+Alt+Shift+Del
+const UINT HOTKEY_ID = 0x5245;    // 全屏提醒强制退出热键 id
 }
 // 构造函数：初始化提醒窗口
 /**
@@ -209,7 +211,7 @@ void ReminderWindow::connectSignals() {
 // ================= new features =================
 // 1) 5-minute rest countdown, auto-exit when time is up
 // 2) keep window on top so clicking other apps does not dismiss it
-// 3) force-quit hotkey: Ctrl+Alt+Shift+Del
+// 3) force-quit hotkey: configurable in settings, default Ctrl+Alt+Shift+Del
 
 void ReminderWindow::startCountdown()
 {
@@ -251,9 +253,27 @@ void ReminderWindow::updateCountdown()
 void ReminderWindow::registerHotKey()
 {
     HWND hwnd = reinterpret_cast<HWND>(winId());
-    hotKeyRegistered = (RegisterHotKey(hwnd, HOTKEY_ID,
-                                       MOD_CONTROL | MOD_ALT | MOD_SHIFT,
-                                       VK_DELETE) != 0);
+
+    // 快捷键可配置：设置里改，未设置或无效时用默认 Ctrl+Alt+Shift+Del
+    QSettings settings(QStringLiteral("MyCompany"), QStringLiteral("RestReminderApp"));
+    const QString configured = settings.value(QStringLiteral("reminderExitHotkey"),
+                                              HotkeyUtil::defaultText()).toString();
+
+    UINT mods = 0;
+    UINT vk = 0;
+    if (!HotkeyUtil::parse(configured, &mods, &vk)) {
+        mods = MOD_CONTROL | MOD_ALT | MOD_SHIFT;
+        vk = VK_DELETE;
+    }
+
+    hotKeyRegistered = (RegisterHotKey(hwnd, HOTKEY_ID, mods, vk) != 0);
+
+    // 用户设置的组合可能被其他程序占用：退回默认组合，保证总能强制退出
+    if (!hotKeyRegistered && !(mods == (MOD_CONTROL | MOD_ALT | MOD_SHIFT) && vk == VK_DELETE)) {
+        hotKeyRegistered = (RegisterHotKey(hwnd, HOTKEY_ID,
+                                           MOD_CONTROL | MOD_ALT | MOD_SHIFT,
+                                           VK_DELETE) != 0);
+    }
 }
 
 bool ReminderWindow::nativeEvent(const QByteArray& eventType, void* message, long* result)

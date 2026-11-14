@@ -118,50 +118,74 @@ void RestReminder::showAbout() {
 void RestReminder::setupTrayIcon() {
     trayIcon = new QSystemTrayIcon(this);
     trayIcon->setIcon(QApplication::windowIcon());
+    trayIcon->show();
+    rebuildTrayMenu();
+}
+
+// 按设置里的勾选项重建托盘右键菜单。设置保存后立即调用，改完马上生效。
+// "设置""关于""退出"始终保留，否则隐藏后用户无法再回到设置界面。
+void RestReminder::rebuildTrayMenu() {
+    if (!trayIcon)
+        return;
+
+    QSettings settings("MyCompany", "RestReminderApp");
+    const bool showQuickPlay = settings.value("menuShowQuickPlay", true).toBool();
+    const bool showMusic = settings.value("menuShowMusic", true).toBool();
+    const bool showVideo = settings.value("menuShowVideo", true).toBool();
+    const bool showVault = settings.value("menuShowVault", true).toBool();
+    const bool showUpdate = settings.value("menuShowUpdate", true).toBool();
 
     QMenu* menu = new QMenu(this);
 
     // 托盘快捷播放：不打开播放器窗口，直接在后台播放/暂停
-    QAction* playMusicAction = new QAction(QStringLiteral("播放音乐"), this);
-    connect(playMusicAction, &QAction::triggered, this, [this, playMusicAction]() {
-        if (!musicPlayerWidget) {
-            musicPlayerWidget = new MusicPlayerWidget();  // 构造不显示窗口
-            // 上次关闭播放器时若正在播放，构造时会自动续播；否则手动开始
-            if (!musicPlayerWidget->isPlayingNow()) {
+    if (showQuickPlay) {
+        QAction* playMusicAction = new QAction(QStringLiteral("播放音乐"), menu);
+        connect(playMusicAction, &QAction::triggered, this, [this, playMusicAction]() {
+            if (!musicPlayerWidget) {
+                musicPlayerWidget = new MusicPlayerWidget();  // 构造不显示窗口
+                // 上次关闭播放器时若正在播放，构造时会自动续播；否则手动开始
+                if (!musicPlayerWidget->isPlayingNow()) {
+                    musicPlayerWidget->togglePlayFromTray();
+                }
+            }
+            else {
                 musicPlayerWidget->togglePlayFromTray();
             }
-        }
-        else {
-            musicPlayerWidget->togglePlayFromTray();
-        }
-        playMusicAction->setText(musicPlayerWidget->isPlayingNow()
-            ? QStringLiteral("暂停音乐") : QStringLiteral("播放音乐"));
-    });
-    connect(menu, &QMenu::aboutToShow, this, [this, playMusicAction]() {
-        bool playing = musicPlayerWidget && musicPlayerWidget->isPlayingNow();
-        playMusicAction->setText(playing ? QStringLiteral("暂停音乐") : QStringLiteral("播放音乐"));
-    });
-    menu->addAction(playMusicAction);
+            playMusicAction->setText(musicPlayerWidget->isPlayingNow()
+                ? QStringLiteral("暂停音乐") : QStringLiteral("播放音乐"));
+        });
+        connect(menu, &QMenu::aboutToShow, this, [this, playMusicAction]() {
+            bool playing = musicPlayerWidget && musicPlayerWidget->isPlayingNow();
+            playMusicAction->setText(playing ? QStringLiteral("暂停音乐") : QStringLiteral("播放音乐"));
+        });
+        menu->addAction(playMusicAction);
+    }
 
-    QAction* musicAction = new QAction(QStringLiteral("音乐播放器"), this);
-    connect(musicAction, &QAction::triggered, this, [this]() {
-        showMusicPlayer();
-    });
-    menu->addAction(musicAction);
+    if (showMusic) {
+        QAction* musicAction = new QAction(QStringLiteral("音乐播放器"), menu);
+        connect(musicAction, &QAction::triggered, this, [this]() {
+            showMusicPlayer();
+        });
+        menu->addAction(musicAction);
+    }
 
-    QAction* videoAction = new QAction(QStringLiteral("视频播放器"), this);
-    connect(videoAction, &QAction::triggered, this, [this]() {
-        showVideoPlayer();
-    });
-    menu->addAction(videoAction);
+    if (showVideo) {
+        QAction* videoAction = new QAction(QStringLiteral("视频播放器"), menu);
+        connect(videoAction, &QAction::triggered, this, [this]() {
+            showVideoPlayer();
+        });
+        menu->addAction(videoAction);
+    }
 
-    QAction* vaultAction = new QAction(QStringLiteral("密码库"), this);
-    connect(vaultAction, &QAction::triggered, this, [this]() {
-        showPasswordVault();
-    });
-    menu->addAction(vaultAction);
+    if (showVault) {
+        QAction* vaultAction = new QAction(QStringLiteral("密码库"), menu);
+        connect(vaultAction, &QAction::triggered, this, [this]() {
+            showPasswordVault();
+        });
+        menu->addAction(vaultAction);
+    }
 
-    QAction* settingsAction = new QAction(QStringLiteral("设置"), this);
+    QAction* settingsAction = new QAction(QStringLiteral("设置"), menu);
     connect(settingsAction, &QAction::triggered, this, [this]() {
         SettingsDialog dlg;
         dlg.setRemainingTimeProvider([this]() -> qint64 {
@@ -187,28 +211,35 @@ void RestReminder::setupTrayIcon() {
             dlg.saveSettings();
             setupAutoStart();      // 自启开关改动后立即生效，不用等下次启动
             restartReminderTimer();
+            rebuildTrayMenu();     // 托盘菜单勾选项改动立即生效，不用重启程序
         }
     });
     menu->addAction(settingsAction);
 
-    QAction* updateAction = new QAction(QStringLiteral("检查更新"), this);
-    connect(updateAction, &QAction::triggered, this, [this]() {
-        if (updater_)
-            updater_->checkManually();
-    });
-    menu->addAction(updateAction);
+    if (showUpdate) {
+        QAction* updateAction = new QAction(QStringLiteral("检查更新"), menu);
+        connect(updateAction, &QAction::triggered, this, [this]() {
+            if (updater_)
+                updater_->checkManually();
+        });
+        menu->addAction(updateAction);
+    }
 
     menu->addSeparator();
-    QAction* aboutAction = new QAction(QStringLiteral("关于 RestReminder"), this);
+    QAction* aboutAction = new QAction(QStringLiteral("关于 RestReminder"), menu);
     connect(aboutAction, &QAction::triggered, this, &RestReminder::showAbout);
     menu->addAction(aboutAction);
 
-    QAction* quitAction = new QAction(QStringLiteral("退出"), this);
+    QAction* quitAction = new QAction(QStringLiteral("退出"), menu);
     connect(quitAction, &QAction::triggered, this, &RestReminder::onQuit);
     menu->addAction(quitAction);
 
-    trayIcon->setContextMenu(menu);
-    trayIcon->show();
+    // 替换旧菜单；旧菜单由 this 托管，延迟删除避免悬挂引用
+    QMenu* previous = trayMenu;
+    trayMenu = menu;
+    trayIcon->setContextMenu(trayMenu);
+    if (previous)
+        previous->deleteLater();
 }
 
 void RestReminder::setupAutoStart() {
