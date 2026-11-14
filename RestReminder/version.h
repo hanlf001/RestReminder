@@ -26,7 +26,7 @@
 #define APP_ORIGINAL_FILENAME "RestReminder.exe"
 
 // 仓库地址：开源后填上，关于对话框会自动显示；留空则不显示这一行
-#define APP_REPO_URL ""
+#define APP_REPO_URL "https://github.com/hanlf001/RestReminder"
 
 // 自动更新：version.json 所在目录，例如 "https://example.com/restreminder/"
 // 程序会请求 <该地址>/version.json；留空则"检查更新"提示未配置。
