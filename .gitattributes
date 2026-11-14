@@ -1,0 +1,11 @@
+# 由 Git 自行判定文本并规范化，不做换行强制（源码本身为 LF）
+* text=auto
+
+*.png binary
+*.jpg binary
+*.ico binary
+*.dll binary
+*.lib binary
+*.exe binary
+*.7z binary
+*.pdf binary

@@ -1,0 +1,84 @@
+# RestReminder · 休息提醒器
+
+一个常驻 Windows 系统托盘的小工具，把久坐提醒、音乐播放、视频播放、密码库放在同一个入口。
+不要账号，个人数据全部留在本机；默认不联网，只有配置了自动更新地址之后才会去检查新版本。
+
+[![License: GPL-3.0](https://img.shields.io/badge/license-GPL--3.0-blue.svg)](LICENSE)
+
+## 功能
+
+| 模块 | 说明 |
+| --- | --- |
+| 定时休息提醒 | 默认每 60 分钟弹出提醒窗口，间隔与休息时长可调，支持暂停、重置计时 |
+| 音乐播放器 | 基于 Qt Multimedia，播放列表、播放模式（顺序 / 循环 / 单曲 / 随机）持久化，支持全局多媒体键 |
+| 视频播放器 | 基于 libmpv，GPU 硬解（`hwdec=auto-safe`），支持音轨切换、变速、音量调节 |
+| 密码库 | AES-256-GCM 加密存储，Argon2id 派生密钥（t=3, m=64 MiB, p=1），支持 TOTP 动态码、分类、CSV 导出 |
+| 托盘常驻 | 右键托盘菜单直达各模块，含"设置"与"关于"；开机自启可在设置里开关 |
+| 自动更新 | 可选。配置更新地址后启动静默检查新版本，托盘菜单也能手动检查；下载完成校验 SHA256，再静默安装并重启 |
+| 窗口记忆 | 每个窗口自动记住上次拖动后的位置与大小 |
+
+## 系统要求
+
+- Windows 10 / 11，x64
+- 不需要单独安装 Qt、VC++ 运行库、Vulkan 运行时（发行包已内置）
+
+## 下载
+
+发行包见本仓库的 [Releases](../../releases) 页面。
+
+**安装版**（推荐）：下载 `RestReminder-<版本>-win64-setup.exe` 双击安装。装在当前用户目录 `%LOCALAPPDATA%\Programs\RestReminder`，不请求管理员权限；卸载走"设置 → 应用"，会自动清掉注册表里的自启项与设置项。
+
+**绿色版**：解压后直接运行 `RestReminder.exe`，程序常驻托盘，不弹主窗口。
+
+## 从源码构建
+
+见 [docs/BUILD.md](docs/BUILD.md)。简要说明：需要 VS2022 + Qt 5.12.12 (msvc2017_64)，`libmpv-2.dll` 因为体积原因不入库，需自行下载。
+
+## 数据与隐私
+
+- **不联网**：当前版本不发起任何网络请求，没有账号体系，没有统计上报。
+
+| 数据 | 位置 |
+| --- | --- |
+| 设置 | 注册表 `HKCU\Software\MyCompany\RestReminderApp`（`QSettings` 默认存储） |
+| 密码库 | `%APPDATA%\Rest Reminder\vault.dat`，可在设置里改到其他盘；每次保存前自动生成 `vault.dat.bak` |
+| 播放列表 | `%APPDATA%\Rest Reminder\music_playlists.json` |
+| 最近播放 | `%APPDATA%\Rest Reminder\music_recent.json` |
+| 音乐扫描缓存 | `%LOCALAPPDATA%\Rest Reminder\music_scan_cache.json` |
+
+- **主密码不可恢复**：主密码经 Argon2id 派生密钥，忘记主密码则 `vault.dat` 无法解密。请定期自行备份该文件。
+- **卸载**：安装版直接走"设置 → 应用"卸载，卸载程序会清掉自启项与设置项，并在删除用户数据前询问（默认不删）。绿色版删掉程序目录后，需手动删除上面列出的两个数据目录和同样的两处注册表。
+
+## 已知问题
+
+1. **杀毒软件可能误报** `Behavior:Win32/Persistence.A!ml`。程序会写入开机自启注册表项（可在设置里关闭）、隐藏窗口常驻托盘；媒体键优先用系统级 `RegisterHotKey`，只有在按键被其他程序占用时才启用全局低级键盘钩子（也可设环境变量 `RESTREMINDER_FORCE_KEYHOOK=1` 强制使用）。这些行为与某些恶意软件的持久化手法相似，容易被启发式规则命中。如果你确认版本来自本仓库，可在 Windows 安全中心的"保护历史记录"里选择允许，或把程序目录加入排除项。
+2. **仅支持 x64**，没有 32 位与 ARM64 构建。
+3. **发行包体积较大**：`libmpv-2.dll` 约 120 MB，占了包体的大部分。计划后续拆成可选的视频组件。
+
+## 授权
+
+本项目以 **GNU General Public License v3.0** 发布，全文见 [LICENSE](LICENSE)。
+
+之所以选择 GPL-3.0 而非 MIT / Apache 这类宽松许可：本程序动态链接了以 `GPL-2.0-or-later` 分发的 libmpv，作为衍生作品整体必须按 GPL 兼容的许可发布。
+
+你可以自由使用、修改、再分发，包括商业用途；但再分发（含修改后的版本）必须同样以 GPL-3.0 开放源代码，并保留版权声明与免责声明。
+
+第三方组件、版本与合规说明见 [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md)。
+
+## 免责声明
+
+密码库涉及你的账号凭据。请务必自行备份 `vault.dat` 并牢记主密码。作者不对数据丢失、泄露、或硬件故障造成的任何损失承担责任。使用本软件即表示你已理解并接受这一点。
+
+## 参与贡献
+
+Issue 和 Pull Request 都欢迎。提交代码即表示你同意该部分代码以 GPL-3.0 授权。
+
+---
+
+## English
+
+RestReminder is a Windows tray utility that combines a periodic break reminder, a music player, a libmpv-based video player, and a local-only encrypted password vault. No cloud, no telemetry, no network requests.
+
+Licensed under **GPL-3.0** — required because the app dynamically links libmpv, which is distributed under GPL-2.0-or-later.
+
+Build instructions: [docs/BUILD.md](docs/BUILD.md). Tested on Windows 10/11 x64 with MSVC 2022 (v143) and Qt 5.12.12.

@@ -1,0 +1,39 @@
+# ---- 构建产物 ----
+/x64/
+/RestReminder/x64/
+/RestReminder/RestReminder/
+/dist/
+ipch/
+*.aps
+*.user
+*.suo
+*.sdf
+*.opensdf
+*.VC.db
+*.VC.opendb
+*.obj
+*.ilk
+*.pdb
+*.tlog
+
+# ---- 备份与临时文件 ----
+*.bak
+*.tmp
+*.log
+
+# ---- 本地运行数据（个人数据，不要入库）----
+music_recent.json
+music_playlists.json
+vault.dat
+vault.dat.bak
+
+# ---- 第三方二进制（不入库，获取方式见 docs/BUILD.md）----
+/ThirdParty/mpv/*.dll
+/ThirdParty/mpv/libmpv.dll.a
+/ThirdParty/mpv/*.7z
+/ThirdParty/mpv/lib/mpv.exp
+/ThirdParty/argon2_full/
+
+# ---- 与本项目无关的本地目录 ----
+/MusicSorter/
+/.vs/

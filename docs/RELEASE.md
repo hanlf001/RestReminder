@@ -1,0 +1,140 @@
+# 发布与更新
+
+本文说明怎么把一个新版本从源码变成安装包、怎么放到服务器上、以及自动更新是怎么工作的。
+
+## 一、发版流程
+
+### 1. 改版本号
+
+只改 `RestReminder/version.h` 一处：
+
+```cpp
+#define APP_VERSION_MAJOR 1
+#define APP_VERSION_MINOR 0
+#define APP_VERSION_PATCH 1          // 新版本改成 1
+#define APP_VERSION_STR   "1.0.1"    // 必须和上面三个数字一致
+#define APP_VERSION_STR4  "1.0.1.0"
+```
+
+同时把 `installer/RestReminder.iss` 里的 `MyAppVersion` / `MyAppVersion4` 改成一样的值（两处写死是刻意的：安装包脚本不依赖 ISPP 去解析 C++ 头文件）。
+
+### 2. 一条命令打包
+
+```powershell
+powershell -ExecutionPolicy Bypass -File installer\build-release.ps1
+```
+
+它会依次做四件事：
+
+1. MSBuild 编译 Release|x64，输出到 `dist\stage\`
+2. `windeployqt` 补齐 Qt 运行库与插件
+3. 补 `libmpv-2.dll`（约 120 MB）和 `vulkan-1.dll`
+4. Inno Setup 打包，输出 `dist\RestReminder-<版本>-win64-setup.exe`
+
+只验证流程、不想等压缩，可以加 `-Compression lzma2/fast`。
+
+### 3. 打包后的检查
+
+- 双击安装包，确认：中文界面、许可协议页有 GPLv3 全文、装到 `%LOCALAPPDATA%\Programs\RestReminder`、不弹 UAC
+- 装完托盘出现图标，右键菜单里有"检查更新"
+- 控制面板卸载，确认 `Run` 键、`HKCU\Software\MyCompany\RestReminderApp` 都被清掉，删数据会先弹确认
+
+## 二、安装包做了什么
+
+| 项目 | 行为 |
+| --- | --- |
+| 安装位置 | `%LOCALAPPDATA%\Programs\RestReminder`，用户级，**不请求管理员权限** |
+| 快捷方式 | 开始菜单固定创建；桌面由用户勾选 |
+| 卸载 | 删除程序目录；**自动清** `HKCU\...\CurrentVersion\Run` 下的 `RestReminder` 和 `HKCU\Software\MyCompany\RestReminderApp` |
+| 用户数据 | `%APPDATA%\Rest Reminder`（密码库/播放列表）与 `%LOCALAPPDATA%\Rest Reminder`（扫描缓存）**先询问再删**，默认"否" |
+| 覆盖升级 | `CloseApplications=yes`，Setup 用 Restart Manager 关闭占用文件的进程 |
+
+> 密码库默认在 `%APPDATA%\Rest Reminder\vault.dat`，卸载时如果误选"是"，密码就没了。所以卸载对话框的默认按钮是"否"。
+
+## 三、自动更新
+
+### 客户端行为
+
+- 启动 15 秒后静默检查一次；没有配置更新地址就直接跳过，不联网
+- 托盘菜单"检查更新"手动触发，任何结果都会给提示
+- 发现新版本 → 弹窗显示版本号与 `notes` → 用户同意后下载到 `%LOCALAPPDATA%\Rest Reminder\updates\`
+- 下载完如果有 `sha256` 就校验，不一致直接删文件并报错
+- 校验通过后静默调起安装包（`/SILENT /CLOSEAPPLICATIONS /RESTARTAPPLICATIONS`）然后自己退出，安装包负责覆盖文件并重新拉起程序
+
+网络层用 Windows 自带的 WinHTTP，**不依赖 Qt 的 OpenSSL 运行库**，也不需要额外 DLL。HTTPS 证书由系统校验，走系统代理设置。
+
+### 更新地址怎么配
+
+优先级从高到低：
+
+1. 注册表 `HKCU\Software\MyCompany\RestReminderApp` 下的字符串值 `updateUrl`（不改代码就能换服务器，调试用）
+2. `RestReminder/version.h` 里的 `APP_UPDATE_URL`
+
+值可以是目录地址（程序会拼 `/version.json`），也可以直接写 `version.json` 的完整地址：
+
+```
+https://your-bucket.oss-cn-hangzhou.aliyuncs.com/restreminder/
+```
+
+如果手里还没有正式域名，先用 OSS 默认域名也能跑 HTTPS。
+
+### version.json
+
+放在更新地址指向的目录下：
+
+```json
+{
+  "version": "1.0.1",
+  "url": "https://your-bucket.oss-cn-hangzhou.aliyuncs.com/restreminder/RestReminder-1.0.1-win64-setup.exe",
+  "sha256": "把安装包的 sha256 小写十六进制串粘这里",
+  "notes": "1. 修复音乐删除不進回收站的问题\n2. 新增开机自启开关"
+}
+```
+
+- `version`：必须能被 `split('.')` 成数字逐段比较（`1.0.10` > `1.0.9`）
+- `url`：安装包直链，支持 302 跳转
+- `sha256`：推荐必填。留空则跳过校验，只靠 HTTPS 传输层
+- `notes`：纯文本，弹窗里原样显示
+
+生成 sha256：
+
+```powershell
+(Get-FileHash -Algorithm SHA256 -LiteralPath 'dist\RestReminder-1.0.1-win64-setup.exe').Hash.ToLower()
+```
+
+`docs/version.json.example` 是一份可直接改的模板。
+
+### 回滚
+
+把 `version.json` 的 `version` 和 `url` 改回旧版本即可。注意旧版本号比当前低时客户端会认为"已是最新"，所以回滚通常靠重新发一个更高版本号的旧功能包，或者手动发通知让用户重装。**别把 version.json 直接删掉**，否则客户端只会报"检查更新失败"。
+
+## 四、用阿里云分发
+
+**不要把安装包放在 ECS 上直出。** 国内 ECS 出网带宽一般 1–5 Mbps，一个 100 MB 以上的包单用户要十几分钟，两三个人同时下就把带宽吃满，还会拖慢同机上的其他服务。
+
+推荐：
+
+1. 安装包和 `version.json` 都传 **OSS**，用 OSS 自带域名 + CDN 回源
+2. CDN 缓存 `version.json` 设成**不缓存或极短缓存**（60 秒），否则发版后客户端要等缓存过期才看到新版本
+3. 安装包文件设成公共读，`Cache-Control` 可以长一些
+4. 域名没做 ICP 备案时，先用 OSS 默认域名，别绑自定义域名
+
+上传示例（ossutil）：
+
+```powershell
+ossutil cp dist\RestReminder-1.0.1-win64-setup.exe oss://your-bucket/restreminder/ --meta "Cache-Control:max-age=86400"
+ossutil cp docs\version.json.example oss://your-bucket/restreminder/version.json --meta "Cache-Control:no-cache"
+```
+
+## 五、关于代码签名
+
+不签名也能发布，代价是：
+
+- SmartScreen 首次运行会拦一下"未知发布者"
+- 部分杀软会提高启发式等级
+
+真要做签名，2023 年之后私钥必须放在硬件令牌里，拿不到 `.pfx` 文件；OV 证书大约 2000–4000 元/年，EV 4000–8000 元/年。没有企业主体的话可以看 Certum 的开源项目/个人开发者代码签名。
+
+**不要加壳。** UPX、Themida、VMProtect 都是杀软的重点特征，加了之后不仅更容易被报毒，还因为哈希不稳定、静态解不开，连误报申诉都提交不了。
+
+如果被误报，走微软的 [误报提交入口](https://www.microsoft.com/en-us/wdsi/filesubmission) 提交，附上尚未签名的 exe 和源码仓库地址，说明是开源 GPLv3 项目。
