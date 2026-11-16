@@ -70,6 +70,12 @@ void RestReminder::showReminder() {
     if (pausedRemainingMs >= 0)
         return;
 
+    // 休息弹窗期间停掉主计时器：休息这段时间不计入下一轮工作时间。
+    // 无论窗口是自然倒计时结束，还是被快捷键强制退出，restFinished 里都会
+    // 重新从头开始完整一轮，避免退出后沿用旧剩余时间、很快又弹提醒。
+    if (reminderTimer && reminderTimer->isActive())
+        reminderTimer->stop();
+
     ReminderWindow* window = new ReminderWindow();
     window->showFullScreen();
     window->activateWindow();
@@ -78,6 +84,11 @@ void RestReminder::showReminder() {
         if (musicPlayerWidget && musicPlayerWidget->isVisible()) {
             musicPlayerWidget->pauseForRest();
         }
+        // 一轮休息完成：清掉可能残留的暂停状态，从头计完整间隔。
+        // 休息窗能弹出说明进入时并非暂停态，这里清残留不会破坏"手动暂停不被自动恢复"。
+        pausedRemainingMs = -1;
+        autoPausedBySystem = false;
+        restartReminderTimer();
     });
 }
 
@@ -274,6 +285,9 @@ void RestReminder::restartReminderTimer() {
 
     QSettings settings("MyCompany", "RestReminderApp");
     int interval = settings.value("interval", 60).toInt();  // 单位:分钟
+    // 下限保护：配置非法或为 0 时回退默认 60 分钟，避免 start(0) 让计时器空转连发
+    if (interval < 1)
+        interval = 60;
     const qint64 intervalMs = static_cast<qint64>(interval) * 60 * 1000;
 
     // 暂停中：保存设置不应偷偷恢复计时，保持暂停，只按新间隔约束冻结的剩余时间
@@ -310,6 +324,10 @@ void RestReminder::resumeReminderTimer(bool bySystem) {
     qint64 ms = pausedRemainingMs;
     pausedRemainingMs = -1;
     autoPausedBySystem = false;
+    // 下限保护：暂停瞬间剩余时间可能已接近 0，start(0) 会让计时器以 0 间隔空转连发；
+    // 不足 1 秒按 1 秒计，避免恢复后立刻连续触发提醒。
+    if (ms < 1000)
+        ms = 1000;
     reminderTimer->start(static_cast<int>(ms));
 }
 

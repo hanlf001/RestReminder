@@ -9,8 +9,8 @@
 ; ============================================================
 
 #define MyAppName "RestReminder"
-#define MyAppVersion "1.0.3"
-#define MyAppVersion4 "1.0.3.0"
+#define MyAppVersion "1.0.4"
+#define MyAppVersion4 "1.0.4.0"
 #define MyAppPublisher "hank"
 #define MyAppExeName "RestReminder.exe"
 #define StageDir "..\dist\stage"
