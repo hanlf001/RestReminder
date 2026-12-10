@@ -1,5 +1,6 @@
 ﻿#include "BackupDialog.h"
 #include "kopiaapi.h"
+#include "version.h"
 
 #include <QVBoxLayout>
 #include <QHBoxLayout>
@@ -311,7 +312,7 @@ QWidget* BackupDialog::buildSidebar() {
 
     v->addSpacing(6);
 
-    QLabel* ver = new QLabel(QStringLiteral("v1.2.0"), side);
+    QLabel* ver = new QLabel(QStringLiteral("v" APP_VERSION_STR), side);
     ver->setObjectName(QStringLiteral("sideVer"));
     ver->setAlignment(Qt::AlignCenter);
     v->addWidget(ver);

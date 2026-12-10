@@ -102,11 +102,16 @@ void RestReminder::onQuit() {
 void RestReminder::showAbout() {
     QString text = QStringLiteral(
         "<h3>RestReminder %1</h3>"
-        "<p>休息提醒 · 音乐与视频播放 · 本地密码库</p>"
+        "<p>休息提醒 · 音乐与视频播放 · 本地密码库 · 文件备份</p>"
         "<p>开发者：%2<br>%3</p>"
         "<p>本程序以 GNU GPL v3.0 发布，附带完整源代码，"
         "按现状提供且不附带任何担保。</p>"
-        "<p>密码库数据仅保存在本机，请自行备份 vault.dat。</p>")
+        "<p>第三方组件：Qt（LGPL-3.0）、libmpv（GPL-2.0-or-later）、"
+        "Kopia（Apache-2.0）。许可证全文与第三方声明见程序目录下的 "
+        "licenses 文件夹与 THIRD-PARTY-NOTICES.md。</p>"
+        "<p>密码库与备份仓库都只保存在本机，密码均无法找回："
+        "密码库请自行备份 vault.dat；备份仓库密码一旦忘记，"
+        "历史快照将无法解密。</p>")
         .arg(QStringLiteral(APP_VERSION_STR),
              QStringLiteral(APP_COMPANY_NAME),
              QStringLiteral(APP_COPYRIGHT));
