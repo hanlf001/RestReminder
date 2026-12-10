@@ -1,4 +1,4 @@
-﻿<?xml version="1.0" encoding="utf-8"?>
+<?xml version="1.0" encoding="utf-8"?>
 <Project DefaultTargets="Build" ToolsVersion="17.0" xmlns="http://schemas.microsoft.com/developer/msbuild/2003">
   <ItemGroup Label="ProjectConfigurations">
     <ProjectConfiguration Include="Debug|x64">
@@ -37,12 +37,12 @@
   </ImportGroup>
   <PropertyGroup Condition="'$(Configuration)|$(Platform)' == 'Debug|x64'" Label="QtSettings">
     <QtInstall>5.12.12_msvc2017_64</QtInstall>
-    <QtModules>core;gui;multimedia;widgets;multimediawidgets</QtModules>
+    <QtModules>core;gui;multimedia;widgets;multimediawidgets;network</QtModules>
     <QtBuildConfig>debug</QtBuildConfig>
   </PropertyGroup>
   <PropertyGroup Condition="'$(Configuration)|$(Platform)' == 'Release|x64'" Label="QtSettings">
     <QtInstall>5.12.12_msvc2017_64</QtInstall>
-    <QtModules>core;gui;multimedia;widgets;multimediawidgets</QtModules>
+    <QtModules>core;gui;multimedia;widgets;multimediawidgets;network</QtModules>
     <QtBuildConfig>release</QtBuildConfig>
   </PropertyGroup>
   <Target Name="QtMsBuildNotFound" BeforeTargets="CustomBuild;ClCompile" Condition="!Exists('$(QtMsBuild)\qt.targets') or !Exists('$(QtMsBuild)\qt.props')">
@@ -121,6 +121,8 @@
     <ClCompile Include="ReminderWindow.cpp" />
     <ClCompile Include="RestReminder.cpp" />
     <ClCompile Include="UpdateChecker.cpp" />
+    <ClCompile Include="BackupDialog.cpp" />
+    <ClCompile Include="kopiaapi.cpp" />
     <ClCompile Include="main.cpp" />
   </ItemGroup>
   <ItemGroup>
@@ -135,6 +137,8 @@
     <QtMoc Include="MasterPasswordDialog.h" />
     <QtMoc Include="EntryEditDialog.h" />
     <QtMoc Include="PasswordVaultDialog.h" />
+    <QtMoc Include="BackupDialog.h" />
+    <QtMoc Include="kopiaapi.h" />
     <ClInclude Include="resource.h" />
     <ClInclude Include="version.h" />
   </ItemGroup>

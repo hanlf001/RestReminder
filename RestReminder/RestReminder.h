@@ -9,6 +9,7 @@
 class MusicPlayerWidget;
 class PasswordVaultDialog;
 class UpdateChecker;
+class BackupDialog;
 class QMenu;
 
 class RestReminder : public QWidget {
@@ -18,6 +19,7 @@ public:
     void showMusicPlayer();
     void showVideoPlayer();
     void showPasswordVault();
+    void showBackupDialog();   // 备份与恢复（内置 Kopia）
     void setupAutoStart();   // 按设置项 autoStart 写入/删除开机启动项
 
 protected:
@@ -50,6 +52,7 @@ private:
     QMenu* trayMenu = nullptr;
     MusicPlayerWidget* musicPlayerWidget = nullptr;
     QPointer<PasswordVaultDialog> vaultDialog_;
+    QPointer<BackupDialog> backupDialog_;
     UpdateChecker* updater_ = nullptr;
 };
 

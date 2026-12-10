@@ -130,7 +130,11 @@ $extra = @(
         (Join-Path $root 'ThirdParty\mpv\libmpv-2.dll'),
         (Join-Path $root 'dist\RestReminder\libmpv-2.dll')) },
     @{ Name = 'vulkan-1.dll'; From = @(
-        (Join-Path $root 'dist\RestReminder\vulkan-1.dll')) }
+        (Join-Path $root 'dist\RestReminder\vulkan-1.dll')) },
+    # 备份功能的内核：kopia.exe（约 62 MB，装包会变大）
+    @{ Name = 'kopia.exe'; From = @(
+        (Join-Path $root 'ThirdParty\kopia\kopia.exe'),
+        'D:\00 Develop\AI Code\Kopia\kopia.exe') }
 )
 
 foreach ($item in $extra) {

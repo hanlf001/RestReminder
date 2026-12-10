@@ -32,6 +32,7 @@ vault.dat.bak
 /ThirdParty/mpv/libmpv.dll.a
 /ThirdParty/mpv/*.7z
 /ThirdParty/mpv/lib/mpv.exp
+/ThirdParty/kopia/*.exe
 /ThirdParty/argon2_full/
 
 # ---- 与本项目无关的本地目录 ----

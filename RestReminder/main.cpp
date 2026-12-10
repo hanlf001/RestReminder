@@ -27,5 +27,8 @@ int main(int argc, char* argv[]) {
     else if (args.contains(QStringLiteral("--video"))) {
         reminder.showVideoPlayer();
     }
+    else if (args.contains(QStringLiteral("--backup"))) {
+        reminder.showBackupDialog();
+    }
     return app.exec();
 }

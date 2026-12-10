@@ -28,8 +28,10 @@ powershell -ExecutionPolicy Bypass -File installer\build-release.ps1
 
 1. MSBuild 编译 Release|x64，输出到 `dist\stage\`
 2. `windeployqt` 补齐 Qt 运行库与插件
-3. 补 `libmpv-2.dll`（约 120 MB）和 `vulkan-1.dll`
+3. 补 `libmpv-2.dll`（约 120 MB）、`vulkan-1.dll` 和 `kopia.exe`（约 59 MB，备份内核）
 4. Inno Setup 打包，输出 `dist\RestReminder-<版本>-win64-setup.exe`
+
+产物体积约 120 MB（`libmpv-2.dll` 与 `kopia.exe` 占了绝大部分），上传前先确认网络能给住。
 
 只验证流程、不想等压缩，可以加 `-Compression lzma2/fast`。
 
@@ -37,6 +39,7 @@ powershell -ExecutionPolicy Bypass -File installer\build-release.ps1
 
 - 双击安装包，确认：中文界面、许可协议页有 GPLv3 全文、装到 `%LOCALAPPDATA%\Programs\RestReminder`、不弹 UAC
 - 装完托盘出现图标，右键菜单里有"检查更新"
+- 右键「备份与恢复」能正常打开，说明 `kopia.exe` 已随包装上；随便建个本地仓库跑一次小目录备份，确认能出快照
 - 控制面板卸载，确认程序目录被整个删掉、`Run` 键被清掉；`HKCU\Software\MyCompany\RestReminderApp` 和两个数据目录默认**保留**，选"是"才一起删
 
 ## 二、安装包做了什么

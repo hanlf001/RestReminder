@@ -22,6 +22,8 @@ RestReminder/
 │  └─ Resources/                     图标与背景图
 ├─ ThirdParty/
 │  ├─ argon2/                        Argon2 源码子集（随仓库提供）
+│  ├─ kopia/
+│  │  └─ kopia.exe                   ★ 不入库，需自行下载（约 59 MB）
 │  └─ mpv/
 │     ├─ include/mpv/                libmpv 头文件（随仓库提供）
 │     ├─ lib/mpv.lib                 libmpv 导入库（随仓库提供，13 KB）
@@ -40,6 +42,18 @@ RestReminder/
 3. 放到编译输出目录，与 `RestReminder.exe` 同级（例如 `x64\Release\`）。
 
 > 只取这个 DLL 就够了。`mpv-dev` 压缩包里的头文件与 `.lib` 仓库里已经有，不要覆盖。
+
+## 3b. 获取 kopia.exe
+
+备份与恢复功能靠 `kopia.exe` 这个独立子进程干活，它同样因为体积原因（59 MB）不放进仓库。
+
+1. 打开 <https://github.com/kopia/kopia/releases>，下载对应版本（当前发行版用的是 `0.23.1`）的 `kopia-<版本>-windows-x64.zip`。
+2. 解压，取出里面的 `kopia.exe`。
+3. 放到 `ThirdParty\kopia\kopia.exe`。
+
+`build-release.ps1` 会优先从这里取；找不到时回退到 `D:\00 Develop\AI Code\Kopia\kopia.exe`（作者本机的旧路径），两者都没有就直接报错退出。
+
+不打包、只想跑起来调试的话，把 `kopia.exe` 放到 `RestReminder.exe` 同级目录即可。
 
 ## 4. 配置 Qt 版本名（重要）
 
@@ -72,7 +86,7 @@ RestReminder/
 powershell -ExecutionPolicy Bypass -File installer\build-release.ps1
 ```
 
-脚本会做：编译 Release|x64 到 `dist\stage` → `windeployqt` → 补 MSVC 运行库 → 补 `libmpv-2.dll` / `vulkan-1.dll` → Inno Setup 打包，产物 `dist\RestReminder-<版本>-win64-setup.exe`。
+脚本会做：编译 Release|x64 到 `dist\stage` → `windeployqt` → 补 MSVC 运行库 → 补 `libmpv-2.dll` / `vulkan-1.dll` / `kopia.exe` → Inno Setup 打包，产物 `dist\RestReminder-<版本>-win64-setup.exe`（约 120 MB）。
 
 需要先装 [Inno Setup 6](https://jrsoftware.org/isdl.php)（默认路径 `C:\Program Files (x86)\Inno Setup 6`）。验证流程时可以加 `-Compression lzma2/fast` 少等压缩时间。
 
@@ -89,11 +103,12 @@ powershell -ExecutionPolicy Bypass -File installer\build-release.ps1
 # 2) 手工补齐 windeployqt 不处理的依赖
 $out = "D:\00 Develop\Local\RestReminder\x64\Release"
 Copy-Item -LiteralPath "D:\00 Develop\Local\RestReminder\ThirdParty\mpv\libmpv-2.dll" -Destination $out
+Copy-Item -LiteralPath "D:\00 Develop\Local\RestReminder\ThirdParty\kopia\kopia.exe" -Destination $out   # 备份内核
 Copy-Item -LiteralPath "C:\Windows\System32\vulkan-1.dll" -Destination $out      # 从系统取正式版，别用 Qt 自带的 dev build
 Copy-Item -LiteralPath "C:\Qt\5.12.12\msvc2017_64\bin\D3Dcompiler_47.dll" -Destination $out
 ```
 
-**windeployqt 只处理 Qt 自己的库**，`libmpv-2.dll`、`vulkan-1.dll`、`D3Dcompiler_47.dll` 必须手工补，否则在别人的机器上会直接报"找不到 xxx.dll"且程序起不来（`libmpv-2.dll` 是隐式链接，缺了进程都无法启动）。
+**windeployqt 只处理 Qt 自己的库**，`libmpv-2.dll`、`vulkan-1.dll`、`D3Dcompiler_47.dll`、`kopia.exe` 必须手工补，否则在别人的机器上会直接报"找不到 xxx.dll"且程序起不来（`libmpv-2.dll` 是隐式链接，缺了进程都无法启动）。少了 `kopia.exe` 程序还能开，但点「备份与恢复」会提示找不到备份组件。
 
 MSVC 运行库必须 app-local 部署：`windeployqt --compiler-runtime` 在普通 PowerShell 里拿不到 `VCINSTALLDIR`，会静默跳过，需要从 `VC\Redist\MSVC\<版本>\x64\Microsoft.VC143.CRT` 手工拷 `msvcp140*.dll`、`vcruntime140.dll`、`vcruntime140_1.dll` 等。`build-release.ps1` 已经处理了这一步。
 

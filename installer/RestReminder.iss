@@ -9,8 +9,8 @@
 ; ============================================================
 
 #define MyAppName "RestReminder"
-#define MyAppVersion "1.0.4"
-#define MyAppVersion4 "1.0.4.0"
+#define MyAppVersion "1.2.0"
+#define MyAppVersion4 "1.2.0.0"
 #define MyAppPublisher "hank"
 #define MyAppExeName "RestReminder.exe"
 #define StageDir "..\dist\stage"
@@ -58,6 +58,10 @@ Name: "desktopicon"; Description: "创建桌面快捷方式"; GroupDescription: 
 
 [Files]
 Source: "{#StageDir}\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
+; 许可证与第三方声明：GPL-3.0 与 kopia.exe 的 Apache-2.0 都要求随二进制一起分发
+Source: "..\LICENSE"; DestDir: "{app}"; Flags: ignoreversion
+Source: "..\THIRD-PARTY-NOTICES.md"; DestDir: "{app}"; Flags: ignoreversion
+Source: "..\licenses\*"; DestDir: "{app}\licenses"; Flags: ignoreversion
 
 [Icons]
 Name: "{autoprograms}\{#MyAppName}"; Filename: "{app}\{#MyAppExeName}"

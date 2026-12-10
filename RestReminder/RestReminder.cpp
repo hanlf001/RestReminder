@@ -22,6 +22,7 @@
 #include "MasterPasswordDialog.h"
 #include "PasswordVaultDialog.h"
 #include "UpdateChecker.h"
+#include "BackupDialog.h"
 
 // Windows 系统事件监听（锁屏 / 睡眠）
 #include <windows.h>
@@ -144,6 +145,7 @@ void RestReminder::rebuildTrayMenu() {
     const bool showMusic = settings.value("menuShowMusic", true).toBool();
     const bool showVideo = settings.value("menuShowVideo", true).toBool();
     const bool showVault = settings.value("menuShowVault", true).toBool();
+    const bool showBackup = settings.value("menuShowBackup", true).toBool();
     const bool showUpdate = settings.value("menuShowUpdate", true).toBool();
 
     QMenu* menu = new QMenu(this);
@@ -194,6 +196,14 @@ void RestReminder::rebuildTrayMenu() {
             showPasswordVault();
         });
         menu->addAction(vaultAction);
+    }
+
+    if (showBackup) {
+        QAction* backupAction = new QAction(QStringLiteral("备份与恢复"), menu);
+        connect(backupAction, &QAction::triggered, this, [this]() {
+            showBackupDialog();
+        });
+        menu->addAction(backupAction);
     }
 
     QAction* settingsAction = new QAction(QStringLiteral("设置"), menu);
@@ -446,6 +456,17 @@ void RestReminder::lockVaultNow() {
     if (vault.isUnlocked()) {
         vault.lock();   // 会发出 locked 信号，PasswordVaultDialog 收到后自己关闭
     }
+}
+
+// 备份与恢复：复用 Kopia 内核（kopia.exe + 本机回环 API），窗口只开一个
+void RestReminder::showBackupDialog() {
+    if (!backupDialog_) {
+        backupDialog_ = new BackupDialog(this);
+        backupDialog_->setAttribute(Qt::WA_DeleteOnClose, false);
+    }
+    backupDialog_->show();
+    backupDialog_->raise();
+    backupDialog_->activateWindow();
 }
 
 bool RestReminder::nativeEvent(const QByteArray& eventType, void* message, long* result) {
