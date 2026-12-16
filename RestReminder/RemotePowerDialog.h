@@ -6,6 +6,7 @@
 #include <QVector>
 
 #include "RemoteComputers.h"
+#include "RemotePower.h"
 
 class WakeOnLan;
 class RemotePower;
@@ -57,7 +58,10 @@ private:
     void applyCurrentToForm();
     QWidget* makeComputerCard(const RemoteComputerInfo& c, bool selected);
     void log(const QString& text);
-    bool connectForComputer(const RemoteComputerInfo& c);
+    // 后台线程里建立会话并执行关机 / 重启 / 取消（SSH 连接、RPC 登录都可能阻塞数秒，不能卡界面）
+    void startRemoteAction(RemotePower::Action action, int delaySec, bool force);
+    void finishRemoteAction(const RemoteComputerInfo& c, RemotePower::Action action,
+                            bool connected, bool ok, const QString& err, int delaySec);
 
     int currentIndex() const;
     const RemoteComputerInfo* currentComputer() const;
@@ -72,6 +76,7 @@ private:
     RemotePower* power_ = nullptr;
     QTimer* statusTimer_ = nullptr;
     QString pingHost_;                  // 正在 ping 的 IP，用于忽略切换电脑后的过期结果
+    bool actionBusy_ = false;           // 正在后台执行关机 / 重启 / 取消，期间按钮置灰防重复点
     QHash<QString, HostStatus> status_;  // 每台电脑最近一次检测结果（按 IP 记）
 
     QVector<RemoteComputerInfo> computers_;

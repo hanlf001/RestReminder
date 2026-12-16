@@ -19,8 +19,10 @@
 #include <QSettings>
 #include <QSpinBox>
 #include <QTextEdit>
+#include <QThread>
 #include <QTime>
 #include <QTimer>
+#include <QPointer>
 #include <QVBoxLayout>
 
 static const char* kGeoKey = "remotePowerWinGeo";
@@ -572,69 +574,89 @@ void RemotePowerDialog::onPowerOn() {
     }
 }
 
-bool RemotePowerDialog::connectForComputer(const RemoteComputerInfo& c) {
+void RemotePowerDialog::startRemoteAction(RemotePower::Action action, int delaySec, bool force) {
+    const RemoteComputerInfo* cur = currentComputer();
+    if (!cur || actionBusy_)
+        return;
+    const RemoteComputerInfo c = *cur;
     if (c.user.isEmpty()) {
         QMessageBox::information(this, QStringLiteral("缺少账号"),
                                  QStringLiteral("「%1」还没有设置登录账号。\n"
                                                 "请点铅笔图标修改，填写远程电脑的登录用户。")
                                      .arg(c.name));
-        return false;
+        return;
     }
-    QString err;
-    if (!power_->connectSession(c, &err)) {
+
+    // 后台做：SSH 连不上要等 8~15 秒、RPC 登录可能等网络超时，放界面线程会整个窗口卡住
+    actionBusy_ = true;
+    btnShutdown_->setEnabled(false);
+    btnReboot_->setEnabled(false);
+    btnAbort_->setEnabled(false);
+
+    QPointer<RemotePowerDialog> self(this);
+    QThread* th = QThread::create([self, c, action, delaySec, force]() {
+        RemotePower rp;   // 线程内单独一份，不碰界面线程在用的 ping 进程和会话
+        QString err;
+        const bool connected = rp.connectSession(c, &err);
+        bool ok = false;
+        if (connected) {
+            ok = rp.execute(c, action, delaySec, force, err);
+            rp.disconnectSession();
+        }
+        if (!self)
+            return;   // 窗口已销毁（程序退出），不再回传
+        QMetaObject::invokeMethod(self.data(),
+            [self, c, action, connected, ok, err, delaySec]() {
+                if (self)
+                    self->finishRemoteAction(c, action, connected, ok, err, delaySec);
+            }, Qt::QueuedConnection);
+    });
+    connect(th, &QThread::finished, th, &QObject::deleteLater);
+    th->start();
+}
+
+void RemotePowerDialog::finishRemoteAction(const RemoteComputerInfo& c, RemotePower::Action action,
+                                           bool connected, bool ok, const QString& err, int delaySec) {
+    actionBusy_ = false;
+    applyCurrentToForm();   // 按当前有没有选中电脑恢复按钮可用状态
+
+    if (!connected) {
         QMessageBox::warning(this, QStringLiteral("连接失败"),
                              QStringLiteral("无法与「%1」（%2）建立管理会话。\n\n原因：%3")
                                  .arg(c.name, c.host, err));
-        return false;
+        return;
     }
-    return true;
+
+    if (action == RemotePower::Abort) {
+        if (ok)
+            log(QStringLiteral("「%1」已取消关机。").arg(c.name));
+        else
+            log(QStringLiteral("「%1」取消关机失败：%2").arg(c.name, err));
+        return;
+    }
+
+    const QString what = (action == RemotePower::Reboot) ? QStringLiteral("重启") : QStringLiteral("关机");
+    if (!ok) {
+        QMessageBox::warning(this, what + QStringLiteral("失败"), err);
+        log(QStringLiteral("「%1」%2失败：%3").arg(c.name, what, err));
+        return;
+    }
+    log(QStringLiteral("「%1」%2指令已下发（延迟 %3 秒）。")
+            .arg(c.name, what, QString::number(delaySec)));
 }
 
 void RemotePowerDialog::onShutdown() {
-    const RemoteComputerInfo* c = currentComputer();
-    if (!c)
-        return;
-    if (!connectForComputer(*c))
-        return;
-
-    QString err;
-    if (!power_->execute(*c, RemotePower::Shutdown, delaySpin_->value(),
-                         forceCheck_->isChecked(), err)) {
-        QMessageBox::warning(this, QStringLiteral("关机失败"), err);
-        log(QStringLiteral("「%1」关机失败：%2").arg(c->name, err));
-        return;
-    }
-    log(QStringLiteral("「%1」关机指令已下发（延迟 %2 秒）。")
-            .arg(c->name, QString::number(delaySpin_->value())));
+    startRemoteAction(RemotePower::Shutdown, delaySpin_->value(), forceCheck_->isChecked());
 }
 
 void RemotePowerDialog::onReboot() {
-    const RemoteComputerInfo* c = currentComputer();
-    if (!c)
-        return;
-    if (!connectForComputer(*c))
-        return;
-
-    QString err;
-    if (!power_->execute(*c, RemotePower::Reboot, delaySpin_->value(),
-                         forceCheck_->isChecked(), err)) {
-        QMessageBox::warning(this, QStringLiteral("重启失败"), err);
-        log(QStringLiteral("「%1」重启失败：%2").arg(c->name, err));
-        return;
-    }
-    log(QStringLiteral("「%1」重启指令已下发（延迟 %2 秒）。")
-            .arg(c->name, QString::number(delaySpin_->value())));
+    startRemoteAction(RemotePower::Reboot, delaySpin_->value(), forceCheck_->isChecked());
 }
 
 void RemotePowerDialog::onAbort() {
-    const RemoteComputerInfo* c = currentComputer();
-    if (!c)
-        return;
-    QString err;
-    if (power_->execute(*c, RemotePower::Abort, 0, false, err))
-        log(QStringLiteral("「%1」已取消关机。").arg(c->name));
-    else
-        log(QStringLiteral("「%1」取消关机失败：%2").arg(c->name, err));
+    // 取消关机也要先建立会话：RPC 通道每次操作都要现登录（窗口隐藏过就会话失效），
+    // 不然会报“尚未登录远程账号”而取消不掉
+    startRemoteAction(RemotePower::Abort, 0, false);
 }
 
 // ---------------- 显示 / 关闭 ----------------

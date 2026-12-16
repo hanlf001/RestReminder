@@ -7,6 +7,7 @@
 #include <QPointer>
 
 class MusicPlayerWidget;
+class VideoPlayerWidget;
 class PasswordVaultDialog;
 class UpdateChecker;
 class BackupDialog;
@@ -49,10 +50,12 @@ private:
     QTimer* idleCheckTimer = nullptr;
     qint64 pausedRemainingMs = -1;
     qint64 lastIdleMs = 0;            // 上次检查到的系统空闲毫秒数，用于判断有无新输入
+    int idlePauseMinutesCache = -1;   // 缓存 idlePauseMinutes（每 2 秒查一次注册表太浪费），-1 = 待读
     bool autoPausedBySystem = false;  // true 表示本次暂停是空闲自动触发，用户回来可自动恢复
     QSystemTrayIcon* trayIcon;
     QMenu* trayMenu = nullptr;
     MusicPlayerWidget* musicPlayerWidget = nullptr;
+    VideoPlayerWidget* videoPlayerWidget = nullptr;   // 只保留一个视频窗口，关掉（自动销毁）后清空
     QPointer<PasswordVaultDialog> vaultDialog_;
     QPointer<BackupDialog> backupDialog_;
     QPointer<RemotePowerDialog> remotePowerDialog_;

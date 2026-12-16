@@ -4,6 +4,8 @@
 #include <QObject>
 #include <QPointer>
 #include <QString>
+#include <atomic>
+#include <memory>
 
 class QWidget;
 class QThread;
@@ -40,6 +42,7 @@ private:
     QWidget* window_;
     QPointer<QWidget> flowWindow_;     // 本轮检查的结果弹窗挂在这个窗口上；发起检查的窗口已经关了就退回主窗口
     QThread* thread_ = nullptr;
+    std::shared_ptr<std::atomic_bool> exitFlag_;   // 析构时置位：后台线程看到后尽快收手，不再碰已销毁的对象
     bool busy_ = false;                // 正在检查，或正在下载安装包
 };
 

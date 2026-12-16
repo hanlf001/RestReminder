@@ -142,8 +142,8 @@ qint64 contentLength(HINTERNET req) {
     return -1;
 }
 
-// 取一个小文本（version.json）
-bool httpGetText(const QString& url, QString* body, QString* error) {
+// 取一个小文本（version.json）。exitFlag 置位（程序退出中）就尽快返回
+bool httpGetText(const QString& url, QString* body, QString* error, const std::atomic_bool* exitFlag) {
     Handle session, conn, req;
     if (!prepareRequest(url, &session, &conn, &req, error))
         return false;
@@ -152,6 +152,10 @@ bool httpGetText(const QString& url, QString* body, QString* error) {
 
     QByteArray data;
     while (true) {
+        if (exitFlag && exitFlag->load()) {
+            *error = QStringLiteral("已取消");
+            return false;
+        }
         DWORD avail = 0;
         if (!WinHttpQueryDataAvailable(req.h, &avail)) {
             *error = lastErrorText(QStringLiteral("读取响应失败"));
@@ -323,9 +327,11 @@ UpdateChecker::UpdateChecker(QWidget* window, QObject* parent)
     : QObject(parent), window_(window) {}
 
 UpdateChecker::~UpdateChecker() {
-    // 退出时若还有下载线程在跑，等它收尾，避免线程访问已析构的对象
+    // 退出时若还有后台线程在跑：先让它知道要收手（不再回主线程碰 this），再等一会儿
+    if (exitFlag_)
+        exitFlag_->store(true);
     if (thread_ && thread_->isRunning())
-        thread_->wait(3000);
+        thread_->wait(5000);
 }
 
 void UpdateChecker::checkAtStartup() {
@@ -364,10 +370,14 @@ void UpdateChecker::check(bool silent, QWidget* window) {
     busy_ = true;
     emit busyChanged(true);
 
-    QThread* thread = QThread::create([this, url, silent]() {
+    auto exitFlag = std::make_shared<std::atomic_bool>(false);
+    exitFlag_ = exitFlag;
+    QThread* thread = QThread::create([this, url, silent, exitFlag]() {
         QString body;
         QString error;
-        const bool ok = httpGetText(url, &body, &error);
+        const bool ok = httpGetText(url, &body, &error, exitFlag.get());
+        if (exitFlag->load())
+            return;   // 程序正在退出，不要再回主线程碰 this
         QMetaObject::invokeMethod(this, [this, ok, body, error, silent]() {
             // 检查已经结束：先让「软件更新」页的按钮恢复，再弹结果（弹窗要等用户关）。
             // 结果里如果接着下载安装，那边会自己再报一次“忙碌”
@@ -429,6 +439,23 @@ void UpdateChecker::handleManifest(bool ok, const QString& body, const QString& 
         return;
     }
 
+    // 校验值必须存在且是合法的 SHA256：缺了它就没法确认下载到的是不是真安装包，宁可不更新
+    bool shaValid = (sha256.size() == 64);
+    for (int i = 0; shaValid && i < sha256.size(); ++i) {
+        const QChar ch = sha256.at(i);
+        shaValid = (ch >= QLatin1Char('0') && ch <= QLatin1Char('9'))
+                || (ch >= QLatin1Char('a') && ch <= QLatin1Char('f'))
+                || (ch >= QLatin1Char('A') && ch <= QLatin1Char('F'));
+    }
+    if (!shaValid) {
+        if (!silent)
+            QMessageBox::warning(dialogParent(), QStringLiteral("检查更新失败"),
+                QStringLiteral("更新清单（version.json）缺少有效的 sha256 校验值，"
+                               "无法确认安装包是否完整可信，已取消本次更新。\n\n"
+                               "请联系发布者重新生成 version.json，或打开下载页面手动下载。"));
+        return;
+    }
+
     QString text = QStringLiteral("发现新版本 %1（当前 %2）。").arg(version, current);
     if (!notes.isEmpty())
         text += QStringLiteral("\n\n更新说明：\n%1").arg(notes);
@@ -446,6 +473,12 @@ void UpdateChecker::downloadAndInstall(const QString& version, const QString& ur
     Q_UNUSED(notes);
     if (busy_)
         return;
+    if (sha256.trimmed().isEmpty()) {
+        // 兜底：没有校验值绝不下载安装
+        QMessageBox::warning(dialogParent(), QStringLiteral("检查更新失败"),
+            QStringLiteral("更新清单缺少 sha256 校验值，无法确认安装包是否完整可信，已取消本次更新。"));
+        return;
+    }
 
     const QString dir = QStandardPaths::writableLocation(QStandardPaths::AppLocalDataLocation)
         + QStringLiteral("/updates");
@@ -466,19 +499,21 @@ void UpdateChecker::downloadAndInstall(const QString& version, const QString& ur
     progress->show();
 
     auto cancelled = std::make_shared<std::atomic_bool>(false);
+    auto exitFlag = std::make_shared<std::atomic_bool>(false);
+    exitFlag_ = exitFlag;
     auto lastTick = std::make_shared<qint64>(0);
     connect(progress, &QProgressDialog::canceled, this, [cancelled]() { cancelled->store(true); });
 
     busy_ = true;
     emit busyChanged(true);
 
-    QThread* thread = QThread::create([this, url, filePath, sha256, progress, cancelled, lastTick]() {
+    QThread* thread = QThread::create([this, url, filePath, sha256, progress, cancelled, exitFlag, lastTick]() {
         QString error;
         qint64 total = -1;
 
         const bool downloaded = httpDownload(url, filePath, &total,
-            [this, progress, cancelled, lastTick](qint64 received, qint64 totalBytes) -> bool {
-                if (cancelled->load())
+            [this, progress, cancelled, exitFlag, lastTick](qint64 received, qint64 totalBytes) -> bool {
+                if (cancelled->load() || exitFlag->load())
                     return false;
                 const qint64 now = QDateTime::currentMSecsSinceEpoch();
                 const bool forced = (received == totalBytes) || (*lastTick == 0);
@@ -503,6 +538,9 @@ void UpdateChecker::downloadAndInstall(const QString& version, const QString& ur
                 QFile::remove(filePath);
             }
         }
+
+        if (exitFlag->load())
+            return;   // 程序正在退出，不要回主线程碰 this
 
         QMetaObject::invokeMethod(this, [this, ok, error, filePath, progress, cancelled]() {
             busy_ = false;

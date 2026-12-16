@@ -31,6 +31,7 @@ public:
 protected:
     bool eventFilter(QObject* watched, QEvent* event) override;
     void showEvent(QShowEvent* event) override;
+    void hideEvent(QHideEvent* event) override;
 
 private:
     void applyTheme();
@@ -79,6 +80,7 @@ private:
     QFrame* m_busy = nullptr;
     QLabel* m_toast = nullptr;
     QTimer* m_toastTimer = nullptr;
+    QTimer* m_serverIdleTimer = nullptr;   // 窗口关掉后过几分钟把 kopia 服务停掉，省内存
     QStackedWidget* stack = nullptr;
     QList<QPushButton*> navButtons;
     QLabel* repoStateLabel = nullptr;

@@ -73,6 +73,7 @@ private slots:
     void onRowsMoved(const QModelIndex& parent, int start, int end,
         const QModelIndex& dest, int row);
     void onScanFinished();
+    void onFolderScanFinished();
 
 private:
     void loadMusicFromSettings();
@@ -80,6 +81,9 @@ private:
     void startBackgroundRefresh();
     bool tryLoadScanCache();
     void refreshFolderMusic(const QString& path);
+    // 后台线程扫一个文件夹；kind: 0=换成这个文件夹的列表 1=刷新并保持当前曲目 2=更换音乐文件夹
+    void requestFolderScan(const QString& path, int kind, const QString& keepTrack = QString(),
+                           qint64 keepPos = 0, bool keepPlaying = false);
     void refreshPlaylistView(const QStringList& paths);
     void rebuildPlaylistListView();
     void rebuildFolderView();
@@ -173,6 +177,18 @@ private:
     int scanMode = 0;                   // 0=启动全量扫描(填充UI) 1=播放时后台刷新(静默写缓存)
     bool backgroundRefreshed = false;   // 本次会话是否已后台刷新过扫描缓存
     bool trayPlayPending = false;       // 托盘点了播放但列表尚未就绪（扫描中），完成后自动播放
+    // 文件夹浏览 / 刷新 / 换目录的后台扫描（避免点大目录时界面卡住）
+    QThread* folderScanThread = nullptr;
+    int folderScanKind = 0;
+    QString folderScanPath;
+    QString folderScanKeepTrack;
+    qint64 folderScanKeepPos = 0;
+    bool folderScanKeepPlaying = false;
+    QString pendingFolderScanPath;      // 扫描进行中又来请求：只记最后一次，当前完成后接着扫
+    int pendingFolderScanKind = 0;
+    QString pendingFolderScanKeepTrack;
+    qint64 pendingFolderScanKeepPos = 0;
+    bool pendingFolderScanKeepPlaying = false;
 };
 
 #endif // MUSICPLAYERWIDGET_H

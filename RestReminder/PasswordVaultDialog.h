@@ -24,6 +24,8 @@ protected:
     // 关闭/确定时记住窗口位置和大小，下次打开时恢复
     void done(int r) override;
     void closeEvent(QCloseEvent* e) override;
+    void showEvent(QShowEvent* e) override;
+    void hideEvent(QHideEvent* e) override;
 
 private slots:
     void onAdd();

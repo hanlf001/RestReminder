@@ -175,11 +175,10 @@ PasswordVaultDialog::PasswordVaultDialog(QWidget* parent)
         lastCopied_.clear();
     });
 
-    // 每秒刷新 TOTP 列
+    // 每秒刷新 TOTP 列：只在窗口显示期间跑，隐藏或锁库后停掉
     totpTimer_ = new QTimer(this);
     totpTimer_->setInterval(1000);
     connect(totpTimer_, &QTimer::timeout, this, &PasswordVaultDialog::onRefreshTotp);
-    totpTimer_->start();
 
     connect(&CryptoVault::instance(), &CryptoVault::locked,
             this, &PasswordVaultDialog::onVaultLocked);
@@ -506,7 +505,19 @@ void PasswordVaultDialog::onLock() {
 }
 
 void PasswordVaultDialog::onVaultLocked() {
+    if (totpTimer_) totpTimer_->stop();
     reject();
+}
+
+void PasswordVaultDialog::showEvent(QShowEvent* e) {
+    QDialog::showEvent(e);
+    if (totpTimer_) totpTimer_->start();
+    onRefreshTotp();
+}
+
+void PasswordVaultDialog::hideEvent(QHideEvent* e) {
+    if (totpTimer_) totpTimer_->stop();
+    QDialog::hideEvent(e);
 }
 
 void PasswordVaultDialog::onRefreshTotp() {

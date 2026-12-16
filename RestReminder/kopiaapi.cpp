@@ -22,6 +22,7 @@
 
 #ifdef Q_OS_WIN
 #include <windows.h>
+#include <tlhelp32.h>
 #endif
 
 static void logx(const QString &m);
@@ -178,10 +179,46 @@ void KopiaApi::sendJson(const QByteArray &method, const QString &path,
 KopiaApi::~KopiaApi()
 {
     if (m_proc) {
+        if (m_proc->state() != QProcess::NotRunning) {
+            m_proc->terminate();
+            if (!m_proc->waitForFinished(2000))
+                m_proc->kill();
+        }
+    }
+#ifdef Q_OS_WIN
+    if (m_job) {
+        CloseHandle(static_cast<HANDLE>(m_job));
+        m_job = nullptr;
+    }
+#endif
+}
+
+void KopiaApi::stopServer()
+{
+    if (!m_proc)
+        return;
+    if (m_statusTimer)
+        m_statusTimer->stop();
+    if (m_proc->state() != QProcess::NotRunning) {
         m_proc->terminate();
         if (!m_proc->waitForFinished(2000))
             m_proc->kill();
     }
+    m_proc->deleteLater();
+    m_proc = nullptr;
+#ifdef Q_OS_WIN
+    if (m_job) {
+        CloseHandle(static_cast<HANDLE>(m_job));
+        m_job = nullptr;
+    }
+#endif
+    m_base.clear();
+    m_csrf.clear();
+    if (m_connected) {
+        m_connected = false;
+        emit connectedChanged();
+    }
+    setServerReady(false);
 }
 
 // 界面上的输入校验也走这里，保证红字常驻、不会被提示条一闪而过带过去
@@ -192,8 +229,6 @@ void KopiaApi::reportError(const QString &text)
 
 void KopiaApi::boot()
 {
-    ensureServer();
-
     // 兜底心跳：服务和界面状态不同步时（例如仓库在后台已经连上），自动纠正
     if (!m_statusTimer) {
         m_statusTimer = new QTimer(this);
@@ -201,8 +236,9 @@ void KopiaApi::boot()
         connect(m_statusTimer, &QTimer::timeout, this, [this]() {
             if (m_serverReady && !m_connected && !m_busy) fetchStatus();
         });
-        m_statusTimer->start();
     }
+    ensureServer();
+    m_statusTimer->start();   // stopServer() 会停掉它，重新打开窗口时再起
 }
 
 // 配置里记的仓库路径打不开时（移动硬盘没插、共享没连），
@@ -232,6 +268,40 @@ void KopiaApi::checkStaleConfig()
     });
 }
 
+#ifdef Q_OS_WIN
+// 上次程序被任务管理器强杀 / 崩溃时，kopia 服务进程可能还留着（成了孤儿，白占 50 多 MB）。
+// 本程序单实例，拉起服务前先把同一份 kopia.exe 的残留服务清掉。
+// 只认 exe 路径完全相同的进程，不影响别处或别的程序起的 kopia。
+static void killStaleKopiaServers(const QString &exePath)
+{
+    const QString target = QDir::toNativeSeparators(QFileInfo(exePath).absoluteFilePath());
+    HANDLE snap = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0);
+    if (snap == INVALID_HANDLE_VALUE)
+        return;
+    PROCESSENTRY32W pe;
+    ZeroMemory(&pe, sizeof(pe));
+    pe.dwSize = sizeof(pe);
+    if (Process32FirstW(snap, &pe)) {
+        do {
+            if (_wcsicmp(pe.szExeFile, L"kopia.exe") != 0)
+                continue;
+            HANDLE h = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION | PROCESS_TERMINATE, FALSE, pe.th32ProcessID);
+            if (!h)
+                continue;
+            wchar_t buf[MAX_PATH * 2];
+            DWORD len = MAX_PATH * 2;
+            if (QueryFullProcessImageNameW(h, 0, buf, &len)) {
+                const QString img = QDir::toNativeSeparators(QString::fromWCharArray(buf, len));
+                if (img.compare(target, Qt::CaseInsensitive) == 0)
+                    TerminateProcess(h, 0);
+            }
+            CloseHandle(h);
+        } while (Process32NextW(snap, &pe));
+    }
+    CloseHandle(snap);
+}
+#endif
+
 void KopiaApi::ensureServer()
 {
     if (m_proc) return;
@@ -251,6 +321,10 @@ void KopiaApi::ensureServer()
         }
         return;
     }
+
+#ifdef Q_OS_WIN
+    killStaleKopiaServers(m_kopiaExe);
+#endif
 
     m_proc = new QProcess(this);
     m_proc->setProcessChannelMode(QProcess::MergedChannels);
@@ -295,6 +369,25 @@ void KopiaApi::ensureServer()
         setServerError(QStringLiteral("无法启动备份服务"));
         return;
     }
+
+#ifdef Q_OS_WIN
+    // 把 kopia 服务绑到作业对象上：主进程不管是正常退出、被强杀还是崩溃，
+    // 系统都会把作业里的 kopia 一起结束，不再留孤儿进程
+    m_job = CreateJobObjectW(nullptr, nullptr);
+    if (m_job) {
+        JOBOBJECT_EXTENDED_LIMIT_INFORMATION info;
+        ZeroMemory(&info, sizeof(info));
+        info.BasicLimitInformation.LimitFlags = JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE;
+        SetInformationJobObject(static_cast<HANDLE>(m_job), JobObjectExtendedLimitInformation,
+                                &info, sizeof(info));
+        HANDLE hProc = OpenProcess(PROCESS_SET_QUOTA | PROCESS_TERMINATE, FALSE,
+                                   static_cast<DWORD>(m_proc->processId()));
+        if (hProc) {
+            AssignProcessToJobObject(static_cast<HANDLE>(m_job), hProc);
+            CloseHandle(hProc);
+        }
+    }
+#endif
 
     // 兜底：15 秒内没拿到地址就报错
     QTimer::singleShot(15000, this, [this]() {

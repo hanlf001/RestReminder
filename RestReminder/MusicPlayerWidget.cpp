@@ -708,6 +708,9 @@ MusicPlayerWidget::~MusicPlayerWidget() {
     if (scanThread && scanThread->isRunning()) {
         scanThread->wait(3000);
     }
+    if (folderScanThread && folderScanThread->isRunning()) {
+        folderScanThread->wait(3000);
+    }
 #ifdef Q_OS_WIN
     if (g_kbdHook) {
         UnhookWindowsHookEx(g_kbdHook);
@@ -1118,7 +1121,7 @@ bool MusicPlayerWidget::tryLoadScanCache() {
     return true;
 }
 
-// 手动刷新某个文件夹：重新扫描并更新播放列表，保持当前曲目不从头播放
+// 手动刷新某个文件夹：后台重新扫描，扫完更新播放列表并保持当前曲目不从头播放
 void MusicPlayerWidget::refreshFolderMusic(const QString& path) {
     if (path.isEmpty() || !QDir(path).exists()) return;
     QString curPath;
@@ -1126,15 +1129,83 @@ void MusicPlayerWidget::refreshFolderMusic(const QString& path) {
     if (ci >= 0 && ci < currentPaths.size()) curPath = currentPaths.at(ci);
     qint64 pos = player->position();
     bool wasPlaying = (player->state() == QMediaPlayer::PlayingState);
-    QStringList files = collectMusicFromDir(path, true);
-    currentView = path;
-    playPaths(files, -1);
-    if (!curPath.isEmpty() && files.contains(curPath)) {
-        playlist->setCurrentIndex(files.indexOf(curPath));
-        if (wasPlaying) {
-            player->play();
-            player->setPosition(pos);
+    requestFolderScan(path, 1, curPath, pos, wasPlaying);
+}
+
+void MusicPlayerWidget::requestFolderScan(const QString& path, int kind, const QString& keepTrack,
+                                          qint64 keepPos, bool keepPlaying) {
+    if (path.isEmpty() || !QDir(path).exists()) return;
+    if (folderScanThread) {
+        // 上一次还没扫完：只记最后一次请求，当前这次完成后再扫
+        pendingFolderScanPath = path;
+        pendingFolderScanKind = kind;
+        pendingFolderScanKeepTrack = keepTrack;
+        pendingFolderScanKeepPos = keepPos;
+        pendingFolderScanKeepPlaying = keepPlaying;
+        return;
+    }
+    ScanThread* th = new ScanThread(path);
+    folderScanThread = th;
+    folderScanKind = kind;
+    folderScanPath = path;
+    folderScanKeepTrack = keepTrack;
+    folderScanKeepPos = keepPos;
+    folderScanKeepPlaying = keepPlaying;
+    connect(th, &QThread::finished, this, &MusicPlayerWidget::onFolderScanFinished);
+    th->start();
+}
+
+void MusicPlayerWidget::onFolderScanFinished() {
+    QStringList files;
+    if (folderScanThread) {
+        ScanThread* th = static_cast<ScanThread*>(folderScanThread);
+        files = th->result();
+        m_shortFiltered.fetch_add(th->shortCount(), std::memory_order_relaxed);
+        th->deleteLater();
+        folderScanThread = nullptr;
+    }
+    const int kind = folderScanKind;
+    const QString path = folderScanPath;
+    const QString keepTrack = folderScanKeepTrack;
+    const qint64 keepPos = folderScanKeepPos;
+    const bool keepPlaying = folderScanKeepPlaying;
+
+    if (kind == 0) {
+        // 左侧文件夹面板选中目录 / 双击进入文件夹：换成这个目录的曲目
+        currentView = path;
+        playPaths(files, -1);
+        applyDragMode();
+    }
+    else if (kind == 1) {
+        // 刷新：当前曲目还在就接着放、接着进度
+        currentView = path;
+        playPaths(files, -1);
+        if (!keepTrack.isEmpty() && files.contains(keepTrack)) {
+            playlist->setCurrentIndex(files.indexOf(keepTrack));
+            if (keepPlaying) {
+                player->play();
+                player->setPosition(keepPos);
+            }
         }
+    }
+    else if (kind == 2) {
+        // 更换音乐文件夹：整库换成新目录
+        playPaths(files, -1);
+        rebuildFolderView();
+        applyDragMode();
+        if (!currentPaths.isEmpty())
+            playlist->setCurrentIndex(0);
+        updateTitle();
+    }
+
+    if (!pendingFolderScanPath.isEmpty()) {
+        const QString p = pendingFolderScanPath;
+        const int k = pendingFolderScanKind;
+        const QString kt = pendingFolderScanKeepTrack;
+        const qint64 kp = pendingFolderScanKeepPos;
+        const bool play = pendingFolderScanKeepPlaying;
+        pendingFolderScanPath.clear();
+        requestFolderScan(p, k, kt, kp, play);
     }
 }
 
@@ -1274,8 +1345,7 @@ void MusicPlayerWidget::onFolderViewChanged(int row) {
     QString type = item->data(Qt::UserRole + 1).toString();
     if (type == QStringLiteral("dir")) {
         currentView = path;
-        playPaths(collectMusicFromDir(path, true), -1);
-        applyDragMode();
+        requestFolderScan(path, 0);
     }
     else if (type == QStringLiteral("file")) {
         QStringList one = QStringList() << path;
@@ -1322,8 +1392,7 @@ void MusicPlayerWidget::navigateFolder(const QString& path) {
     folderNavPath = path;
     rebuildFolderView();
     currentView = path;
-    playPaths(collectMusicFromDir(path, true), -1);
-    applyDragMode();
+    requestFolderScan(path, 0);
 }
 void MusicPlayerWidget::applyDragMode() {
     bool custom = customPlaylists.contains(currentView)
@@ -1618,13 +1687,7 @@ void MusicPlayerWidget::changeFolder() {
     loadedRootPath = path;
     folderNavPath = path;
     currentView = QStringLiteral("all");
-    playPaths(collectMusicFromDir(path, true), -1);
-    rebuildFolderView();
-    applyDragMode();
-    if (!currentPaths.isEmpty()) {
-        playlist->setCurrentIndex(0);
-    }
-    updateTitle();
+    requestFolderScan(path, 2);
 }
 
 void MusicPlayerWidget::toggleMute() {

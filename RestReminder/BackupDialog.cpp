@@ -238,6 +238,16 @@ BackupDialog::BackupDialog(QWidget* parent)
 
     api->boot();   // 拉起 kopia server（127.0.0.1 随机端口）
 
+    // 窗口关掉 5 分钟后如果还没在备份 / 恢复，就把 kopia 服务停掉（常驻要吃 50 多 MB）；
+    // 下次打开窗口 showEvent 里 api->boot() 会重新拉起来
+    m_serverIdleTimer = new QTimer(this);
+    m_serverIdleTimer->setSingleShot(true);
+    m_serverIdleTimer->setInterval(5 * 60 * 1000);
+    connect(m_serverIdleTimer, &QTimer::timeout, this, [this]() {
+        if (!isVisible() && api && !api->busy())
+            api->stopServer();
+    });
+
     // 快照页 6 秒自动刷新一次源列表（对齐 QML 客户端）
     QTimer* autoRefresh = new QTimer(this);
     autoRefresh->setInterval(6000);
@@ -280,7 +290,17 @@ bool BackupDialog::eventFilter(QObject* watched, QEvent* event) {
 
 void BackupDialog::showEvent(QShowEvent* event) {
     QDialog::showEvent(event);
+    if (m_serverIdleTimer)
+        m_serverIdleTimer->stop();
+    if (api)
+        api->boot();   // 之前闲置被停掉的话在这里重新拉起
     positionOverlays();
+}
+
+void BackupDialog::hideEvent(QHideEvent* event) {
+    QDialog::hideEvent(event);
+    if (m_serverIdleTimer && !m_serverIdleTimer->isActive())
+        m_serverIdleTimer->start();
 }
 
 // 浮层要盖在内容区正上方，且永远压在页面之上

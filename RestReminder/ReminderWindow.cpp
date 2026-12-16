@@ -7,8 +7,11 @@
 #include <QLabel>
 #include <QVBoxLayout>
 #include <QApplication>
-#include <QDesktopWidget>
+#include <QGuiApplication>
+#include <QScreen>
+#include <QCursor>
 #include <QPixmap>
+#include <QImageReader>
 #include <QDir>
 #include <QFileInfoList>
 #include <QRandomGenerator>
@@ -16,6 +19,7 @@
 #include <QSettings>
 #include <QImage>
 #include <QKeySequence>
+#include <algorithm>
 #include "HotkeyUtil.h"
 
 namespace {
@@ -32,7 +36,13 @@ ReminderWindow::ReminderWindow(QWidget* parent)
     // 设置窗口背景为半透明，以适应提醒窗口的视觉效果
     setAttribute(Qt::WA_TranslucentBackground);
     // 设置窗口大小为桌面大小，使提醒窗口能覆盖整个屏幕
-    setFixedSize(QApplication::desktop()->screenGeometry().size());
+    // 盖在鼠标所在的那块屏上（多屏时不再固定只认主屏），先挪过去 showFullScreen 才会认这块屏
+    QScreen* targetScreen = QGuiApplication::screenAt(QCursor::pos());
+    if (!targetScreen)
+        targetScreen = QGuiApplication::primaryScreen();
+    const QRect screenGeo = targetScreen ? targetScreen->geometry() : QRect(0, 0, 1280, 800);
+    move(screenGeo.topLeft());
+    setFixedSize(screenGeo.size());
     setAttribute(Qt::WA_DeleteOnClose); // auto-delete on close to avoid leaks
 
     // 设置用户界面组件，初始化界面
@@ -73,18 +83,29 @@ QString ReminderWindow::getRandomBackgroundImagePath() const
         if (!dir.exists())
             continue;
 
-        // 只保留能成功解码的图片，跳过损坏文件，再随机挑一张
+        // 只保留文件头能读出格式的图片（损坏的跳过），再随机挑一张。
+        // 以前是每张图都完整解码一遍，图多、图大时每次弹提醒都要等一会儿
         QFileInfoList fileList = dir.entryInfoList(filters, QDir::Files);
         QStringList loadable;
         for (const QFileInfo& fi : fileList) {
-            if (!QPixmap(fi.absoluteFilePath()).isNull()) {
+            QImageReader reader(fi.absoluteFilePath());
+            if (reader.canRead()) {
                 loadable.append(fi.absoluteFilePath());
             }
         }
 
         if (!loadable.isEmpty()) {
-            int randomIndex = QRandomGenerator::global()->bounded(loadable.size());
-            return loadable.at(randomIndex);
+            // 随机顺序：洗牌后取第一个能通过的，等价于在可用图片里均匀随机
+            for (int i = loadable.size() - 1; i > 0; --i) {
+                const int j = QRandomGenerator::global()->bounded(i + 1);
+                if (i != j)
+                    std::swap(loadable[i], loadable[j]);
+            }
+            for (const QString& path : loadable) {
+                QPixmap probe(path);   // 真正再确认一次能解码（个别文件头正常、内容损坏）
+                if (!probe.isNull())
+                    return path;
+            }
         }
     }
 
@@ -243,9 +264,10 @@ void ReminderWindow::updateCountdown()
                             .arg(mm, 2, 10, QLatin1Char(48))
                             .arg(ss, 2, 10, QLatin1Char(48)));
 
-    // keep the reminder on top: clicking any other app must not dismiss it
-    raise();
-    activateWindow();
+    // 窗口本身已是置顶（WindowStaysOnTopHint），这里只在被别的置顶窗口压下去时抬一下；
+    // 不再每秒 activateWindow()，否则用户休息时想切到别的程序会被一秒一次拽回来
+    if (!isActiveWindow())
+        raise();
 }
 
 void ReminderWindow::registerHotKey()

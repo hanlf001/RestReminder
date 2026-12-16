@@ -80,14 +80,15 @@ void RestReminder::showReminder() {
     if (reminderTimer && reminderTimer->isActive())
         reminderTimer->stop();
 
+    // 开始休息：正在放的音乐先停一下，别和休息遮罩抢注意力
+    if (musicPlayerWidget)
+        musicPlayerWidget->pauseForRest();
+
     ReminderWindow* window = new ReminderWindow();
     window->showFullScreen();
     window->activateWindow();
     window->raise();
     connect(window, &ReminderWindow::restFinished, this, [this]() {
-        if (musicPlayerWidget && musicPlayerWidget->isVisible()) {
-            musicPlayerWidget->pauseForRest();
-        }
         // 一轮休息完成：清掉可能残留的暂停状态，从头计完整间隔。
         // 休息窗能弹出说明进入时并非暂停态，这里清残留不会破坏"手动暂停不被自动恢复"。
         pausedRemainingMs = -1;
@@ -261,6 +262,7 @@ void RestReminder::rebuildTrayMenu() {
         }
         if (dlg.exec() == QDialog::Accepted) {
             dlg.saveSettings();
+            idlePauseMinutesCache = -1;   // 空闲暂停时长可能改了，下次检查时重新读
             setupAutoStart(true);  // 自启开关改动后立即生效，不用等下次启动
             restartReminderTimer();
             rebuildTrayMenu();     // 托盘菜单勾选项改动立即生效，不用重启程序
@@ -411,8 +413,11 @@ qint64 RestReminder::systemIdleMs() {
 }
 
 void RestReminder::checkIdleState() {
-    QSettings settings(AppSettings::org(), AppSettings::app());
-    int idleMinutes = settings.value("idlePauseMinutes", 10).toInt();
+    if (idlePauseMinutesCache < 0) {
+        QSettings settings(AppSettings::org(), AppSettings::app());
+        idlePauseMinutesCache = settings.value("idlePauseMinutes", 10).toInt();
+    }
+    const int idleMinutes = idlePauseMinutesCache;
 
     const qint64 idleMs = systemIdleMs();
     // idle 只会随时间增长，本次读数比上次小说明出现了新的键鼠输入。
@@ -450,11 +455,17 @@ void RestReminder::showMusicPlayer() {
 }
 
 void RestReminder::showVideoPlayer() {
-    VideoPlayerWidget* videoWidget = new VideoPlayerWidget();
-    videoWidget->setAttribute(Qt::WA_DeleteOnClose);
-    videoWidget->show();
-    videoWidget->raise();
-    videoWidget->activateWindow();
+    // 只保留一个视频窗口：已经开着就提到前面，不再叠一个新的 mpv 实例
+    if (!videoPlayerWidget) {
+        videoPlayerWidget = new VideoPlayerWidget();
+        videoPlayerWidget->setAttribute(Qt::WA_DeleteOnClose);
+        connect(videoPlayerWidget, &QObject::destroyed, this, [this]() {
+            videoPlayerWidget = nullptr;
+        });
+    }
+    videoPlayerWidget->show();
+    videoPlayerWidget->raise();
+    videoPlayerWidget->activateWindow();
 }
 
 void RestReminder::showPasswordVault() {

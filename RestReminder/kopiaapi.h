@@ -63,6 +63,9 @@ public:
     explicit KopiaApi(QObject *parent = nullptr);
     ~KopiaApi() override;
 
+    // 停止后台 kopia 服务进程（备份窗口闲置一段时间后调用，省掉常驻的 ~57MB 内存）
+    void stopServer();
+
     bool serverReady() const { return m_serverReady; }
     // 备份服务起不来（kopia.exe 缺失、进程拉不起、启动超时）时为真，原因见 serverError()
     bool serverFailed() const { return !m_serverError.isEmpty(); }
@@ -213,6 +216,7 @@ private:
     static QString sourceQuery(const QString &host, const QString &user, const QString &path);
 
     QProcess *m_proc = nullptr;
+    void *m_job = nullptr;              // Windows 作业对象：主进程一退出，系统把 kopia 一起结束（不留孤儿）
     QTimer *m_statusTimer = nullptr;
     QTimer *m_snapTimer = nullptr;
     bool m_snapRunning = false;
