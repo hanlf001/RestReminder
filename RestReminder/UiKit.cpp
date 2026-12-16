@@ -348,6 +348,9 @@ QHash<QString, UINT>& startupDpiMap() {
 
 constexpr UINT kWmDpiChanged = 0x02E0;   // WM_DPICHANGED
 
+using GetDpiForMonitorFn = HRESULT(WINAPI*)(HMONITOR, int, UINT*, UINT*);
+GetDpiForMonitorFn g_getDpiForMonitor = nullptr;    // applyDisplayScaling 里取到后留着，运行时要拿它复查
+
 // 缩放比例是这份程序自己写进环境变量的（不是用户设的），重启子进程前要清掉，
 // 否则子进程会以为“用户指定过比例”，照旧用改之前的值。
 bool g_scaleEnvSetByApp = false;
@@ -365,20 +368,19 @@ void Ui::applyDisplayScaling() {
 
     // 先按显示器声明 DPI 感知，否则系统一律按 96 DPI 回答。Qt 接管窗口系统时也会做同样的声明，
     // 那时系统会拒绝第二次设置，Qt 自己会处理，这里不用管
-    using GetDpiForMonitorFn = HRESULT(WINAPI*)(HMONITOR, int, UINT*, UINT*);
-    GetDpiForMonitorFn getDpiForMonitor = nullptr;
     if (HMODULE shcore = LoadLibraryW(L"shcore.dll")) {     // Windows 8.1 起才有
         using SetDpiAwarenessFn = HRESULT(WINAPI*)(int);
         const auto setDpiAwareness = reinterpret_cast<SetDpiAwarenessFn>(
             GetProcAddress(shcore, "SetProcessDpiAwareness"));
         if (setDpiAwareness)
             setDpiAwareness(2 /* PROCESS_PER_MONITOR_DPI_AWARE */);
-        getDpiForMonitor = reinterpret_cast<GetDpiForMonitorFn>(
+        g_getDpiForMonitor = reinterpret_cast<GetDpiForMonitorFn>(
             GetProcAddress(shcore, "GetDpiForMonitor"));
     }
     else {
         SetProcessDPIAware();
     }
+    GetDpiForMonitorFn getDpiForMonitor = g_getDpiForMonitor;
 
     // Windows 8 及更早没有逐显示器的 DPI，全系统一个值
     UINT systemDpi = 96;
@@ -428,20 +430,69 @@ void Ui::applyDisplayScaling() {
 
 namespace {
 
-// 系统改了显示缩放（WM_DPICHANGED）时，按新比例重启自己：Qt 5 一旦把缩放比例定下来就不许再改，
-// 只能重开进程。窗口换到另一块屏不算，只有“这块屏的 DPI 和启动时不一样了”才重启。
+// 运行中在 Windows 里改了显示缩放：Qt 5 一旦把缩放比例定下来就不许再改，只能重开进程。
+// 启动时把每块屏的 DPI 记在 startupDpiMap() 里；运行中拿当前 DPI 和它比，真变了才重启，
+// 窗口只是挪到另一块屏不算。触发有两条路：系统发来的 WM_DPICHANGED，以及每秒自己对一遍
+// 显示器 DPI。之所以不能只靠消息：实测改缩放时系统不一定把消息送到每个窗口，漏了就会
+// 一直停在旧比例上（窗口被系统放大、里面的字还是旧大小）。
+// 早先版本还用 QSettings 里的时间戳做过“15 秒内最多重启一次”，结果把紧接着的第二次
+// 改缩放拦掉了（150→100 刚重启完，马上改回 150 就不动了），已去掉；防死循环靠的是
+// “新进程启动时重新读 DPI，比例一致就不会再重启”。
 class DpiChangeWatcher final : public QAbstractNativeEventFilter {
 public:
     static const char* selfTestEnv() { return "RESTREMINDER_TEST_DPI_CHANGE"; }
 
-    // 重启自身，参数照旧；顺手去掉自测用的那个环境变量，免得来回重启
-    static void restart() {
-        // 15 秒内只重启一次：万一判断出错也不会来回重启个没完
-        QSettings st(AppSettings::org(), AppSettings::app());
-        const qint64 now = QDateTime::currentSecsSinceEpoch();
-        if (now - st.value(QStringLiteral("lastDpiRestart"), 0).toLongLong() < 15)
+    DpiChangeWatcher() {
+        // 每秒核对一遍显示器 DPI，兜住没收到 WM_DPICHANGED 的情况
+        QTimer* timer = new QTimer(qApp);
+        QObject::connect(timer, &QTimer::timeout, qApp, []() { DpiChangeWatcher::checkNow(); });
+        timer->start(1000);
+    }
+
+    // 当前各块屏的 DPI 有没有和启动时记下的不一样的
+    static bool dpiChangedSinceStartup() {
+        if (!g_getDpiForMonitor || startupDpiMap().isEmpty())
+            return false;
+        struct Ctx { bool changed; } ctx{ false };
+        EnumDisplayMonitors(nullptr, nullptr, [](HMONITOR monitor, HDC, LPRECT, LPARAM param) -> BOOL {
+            Ctx& c = *reinterpret_cast<Ctx*>(param);
+            MONITORINFOEXW info;
+            ZeroMemory(&info, sizeof(info));
+            info.cbSize = sizeof(info);
+            if (!GetMonitorInfoW(monitor, &info))
+                return TRUE;
+            UINT dpiX = 0;
+            UINT dpiY = 0;
+            if (FAILED(g_getDpiForMonitor(monitor, 0 /* MDT_EFFECTIVE_DPI */, &dpiX, &dpiY)))
+                return TRUE;
+            const QString dev = QString::fromWCharArray(info.szDevice);
+            const auto it = startupDpiMap().constFind(dev);
+            if (it == startupDpiMap().constEnd()) {
+                // 启动后新接上的屏：从它当前的值记起，以后变了才算
+                startupDpiMap().insert(dev, dpiX);
+                return TRUE;
+            }
+            if (it.value() != dpiX)
+                c.changed = true;
+            return TRUE;
+        }, reinterpret_cast<LPARAM>(&ctx));
+        return ctx.changed;
+    }
+
+    // 发现比例变了：等系统把这一轮缩放切完（1.5 秒）再重启
+    static void checkNow() {
+        if (s_scheduled || s_restarted)
             return;
-        st.setValue(QStringLiteral("lastDpiRestart"), now);
+        if (!dpiChangedSinceStartup())
+            return;
+        s_scheduled = true;
+        QTimer::singleShot(1500, qApp, []() { DpiChangeWatcher::restart(); });
+    }
+
+    // 重启自身，参数照旧；顺手去掉自测用的那个环境变量和本程序自己写进去的比例，免得子进程沿用旧值
+    static void restart() {
+        if (s_restarted)
+            return;
 
         const QString exe = QCoreApplication::applicationFilePath();
         QStringList args = QCoreApplication::arguments();
@@ -460,37 +511,32 @@ public:
             qunsetenv("QT_SCREEN_SCALE_FACTORS");
             g_scaleEnvSetByApp = false;
         }
-        QProcess::startDetached(exe, args);
+        s_restarted = true;
+        if (!QProcess::startDetached(exe, args)) {
+            // 没拉起来就继续用旧进程跑，下一秒再核对应还会触发
+            s_restarted = false;
+            s_scheduled = false;
+            return;
+        }
         QCoreApplication::quit();
     }
 
     bool nativeEventFilter(const QByteArray& type, void* message, long*) override {
-        if (m_pending || type != QByteArrayLiteral("windows_generic_MSG"))
+        if (type != QByteArrayLiteral("windows_generic_MSG"))
             return false;
         MSG* msg = static_cast<MSG*>(message);
-        if (!msg || msg->message != kWmDpiChanged)
-            return false;
-
-        HMONITOR monitor = MonitorFromWindow(msg->hwnd, MONITOR_DEFAULTTONEAREST);
-        MONITORINFOEXW info;
-        ZeroMemory(&info, sizeof(info));
-        info.cbSize = sizeof(info);
-        if (!GetMonitorInfoW(monitor, &info))
-            return false;
-
-        const auto it = startupDpiMap().constFind(QString::fromWCharArray(info.szDevice));
-        if (it != startupDpiMap().constEnd() && it.value() == LOWORD(msg->wParam))
-            return false;   // 只是窗口挪到了另一块屏，比例还是启动时算好的那个
-
-        m_pending = true;
-        // 系统改缩放时会把消息挨个发给每个窗口，等这一串都到齐、比例真正生效再重启
-        QTimer::singleShot(1500, qApp, []() { DpiChangeWatcher::restart(); });
+        if (msg && msg->message == kWmDpiChanged)
+            checkNow();
         return false;
     }
 
 private:
-    bool m_pending = false;
+    static bool s_scheduled;   // 已经排上重启了，别再排
+    static bool s_restarted;   // 本进程已经重启过（正在退出）
 };
+
+bool DpiChangeWatcher::s_scheduled = false;
+bool DpiChangeWatcher::s_restarted = false;
 
 } // namespace
 
