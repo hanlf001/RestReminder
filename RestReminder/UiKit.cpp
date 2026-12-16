@@ -348,6 +348,10 @@ QHash<QString, UINT>& startupDpiMap() {
 
 constexpr UINT kWmDpiChanged = 0x02E0;   // WM_DPICHANGED
 
+// 缩放比例是这份程序自己写进环境变量的（不是用户设的），重启子进程前要清掉，
+// 否则子进程会以为“用户指定过比例”，照旧用改之前的值。
+bool g_scaleEnvSetByApp = false;
+
 } // namespace
 
 void Ui::applyDisplayScaling() {
@@ -416,8 +420,10 @@ void Ui::applyDisplayScaling() {
             + '=' + QByteArray::number(dpiX / 96.0);
         return TRUE;
     }, reinterpret_cast<LPARAM>(&ctx));
-    if (!ctx.specs.isEmpty())
+    if (!ctx.specs.isEmpty()) {
         qputenv("QT_SCREEN_SCALE_FACTORS", ctx.specs);
+        g_scaleEnvSetByApp = true;
+    }
 }
 
 namespace {
@@ -441,8 +447,19 @@ public:
         QStringList args = QCoreApplication::arguments();
         if (!args.isEmpty())
             args.removeFirst();     // 第一个是 exe 自身路径
+        // 把刚才开着的窗口告诉新进程，重启后照样打开，不至于“一缩放窗口就没了”
+        const QStringList tokens = Ui::visibleWindowTokens();
+        if (!tokens.isEmpty()) {
+            args << QStringLiteral("--reopen") << tokens.join(QLatin1Char(','));
+        }
+        args << QStringLiteral("--restart");   // 新进程多等一会儿旧的退出，别再弹“已经在运行”
 
         qunsetenv(selfTestEnv());   // 子进程别继承自测开关
+        if (g_scaleEnvSetByApp) {
+            // 比例是自己算的，别带进子进程，否则它会当成人手设的、继续用旧比例
+            qunsetenv("QT_SCREEN_SCALE_FACTORS");
+            g_scaleEnvSetByApp = false;
+        }
         QProcess::startDetached(exe, args);
         QCoreApplication::quit();
     }
@@ -486,6 +503,30 @@ void Ui::followDisplayScaleChanges() {
     if (!delay.isEmpty()) {
         QTimer::singleShot(delay.toInt(), qApp, []() { DpiChangeWatcher::restart(); });
     }
+}
+
+QStringList Ui::visibleWindowTokens() {
+    QStringList tokens;
+    const QWidgetList widgets = qApp->topLevelWidgets();
+    for (QWidget* w : widgets) {
+        if (!w || !w->isVisible())
+            continue;
+        const QByteArray cls = w->metaObject()->className();
+        QString token;
+        if (cls == QByteArrayLiteral("MusicPlayerWidget"))
+            token = QStringLiteral("music");
+        else if (cls == QByteArrayLiteral("VideoPlayerWidget"))
+            token = QStringLiteral("video");
+        else if (cls == QByteArrayLiteral("PasswordVaultDialog"))
+            token = QStringLiteral("vault");
+        else if (cls == QByteArrayLiteral("BackupDialog"))
+            token = QStringLiteral("backup");
+        else if (cls == QByteArrayLiteral("RemotePowerDialog"))
+            token = QStringLiteral("power");
+        if (!token.isEmpty() && !tokens.contains(token))
+            tokens << token;
+    }
+    return tokens;
 }
 
 void Ui::migrateWindowGeometry() {
