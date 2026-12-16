@@ -5,6 +5,7 @@
 #include <QVector>
 #include "CryptoVault.h"
 
+class QLabel;
 class QTableWidget;
 class QTableWidgetItem;
 class QComboBox;
@@ -51,6 +52,7 @@ private:
     // where: 0=置顶 1=上移 2=下移 3=置底
     void moveCurrentEntry(int where);
 
+    QLabel* countLabel_ = nullptr;      // 页头：共几条 / 显示几条
     QComboBox* categoryFilter_ = nullptr;
     QLineEdit* searchEdit_ = nullptr;
     QTableWidget* table_ = nullptr;

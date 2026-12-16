@@ -1,4 +1,5 @@
 ﻿#include "VideoPlayerWidget.h"
+#include "UiKit.h"
 #include <QSettings>
 #include <QFileInfoList>
 #include <QPushButton>
@@ -18,6 +19,7 @@
 #include <QLineEdit>
 #include <QShortcut>
 #include <QTimer>
+#include <QThread>
 #include <QAbstractItemView>
 #include <QGuiApplication>
 #include <QRandomGenerator>
@@ -26,72 +28,61 @@
 #include <QWheelEvent>
 #include <QDir>
 #include <QScreen>
+#include <memory>
 
+// ---- 播放器专属样式：藏青底 + 蓝色强调（和备份窗口侧栏、音乐播放器同一套）。
+// 按钮 / 列表 / 滑块 / 菜单这些通用控件样式在 UiKit 的深色层里 ----
 static const QString kVideoStyle = QStringLiteral(R"(
 QWidget#VideoPlayerWidget {
-    background: #1a1d24;
-    color: #e8e8e8;
+    background: #101a2b;
+    color: #e6e9f0;
+    font-family: "Microsoft YaHei";
     font-size: 13px;
 }
 QWidget#titleBar {
-    background: #23272f;
-    border-bottom: 1px solid #333a45;
+    background: #101a2b;
+    border-bottom: 1px solid #243553;
 }
 QLabel#titleBarLabel {
-    color: #9aa4b2;
-    font-size: 13px;
+    color: #ffffff;
+    font-size: 14px;
     font-weight: bold;
-    padding-left: 6px;
+    padding-left: 10px;
 }
-QPushButton#winBtn {
+QPushButton#winBtn, QPushButton#winBtnClose {
     background: transparent;
+    color: #9fb0c8;
     border: none;
-    color: #9aa4b2;
+    border-radius: 6px;
     font-size: 15px;
+    padding: 4px 12px;
 }
-QPushButton#winBtn:hover { background: #3a4150; color: #ffffff; }
-QPushButton#winBtnClose {
-    background: transparent;
+QPushButton#winBtn:hover { background: #243553; color: #ffffff; }
+QPushButton#winBtnClose:hover { background: #d64545; color: #ffffff; }
+QPushButton#playPauseBtn {
+    background: qlineargradient(x1:0, y1:0, x2:1, y2:1,
+        stop:0 #2b6ef2, stop:1 #4d8bff);
+    color: #ffffff;
+    font-weight: bold;
     border: none;
-    color: #9aa4b2;
-    font-size: 16px;
+    border-radius: 8px;
+    padding: 6px 20px;
 }
-QPushButton#winBtnClose:hover { background: #e81123; color: #ffffff; }
-QPushButton {
-    background: #2c313c;
-    border: 1px solid #3a4150;
-    border-radius: 4px;
-    color: #e8e8e8;
-    padding: 5px 12px;
+QPushButton#playPauseBtn:hover {
+    background: qlineargradient(x1:0, y1:0, x2:1, y2:1,
+        stop:0 #1f5fdb, stop:1 #3d7cf5);
 }
-QPushButton:hover { background: #3a4150; border-color: #55607a; }
-QPushButton:checked { background: #2d6cdf; border-color: #2d6cdf; }
-QPushButton:disabled { background: #252933; color: #666; }
-QPushButton#playPauseBtn { background: #2d6cdf; border: none; color: #fff; font-weight: bold; }
-QPushButton#playPauseBtn:hover { background: #3d7cf5; }
-QListWidget {
-    background: #20242c;
-    border: 1px solid #333a45;
-    border-radius: 4px;
-    color: #d5dae3;
-    outline: none;
-}
-QListWidget::item { padding: 3px 6px; }
-QListWidget::item:selected { background: #2d6cdf; color: #ffffff; }
-QListWidget::item:hover { background: #2f3542; }
-QLabel#titleLabel { color: #ffffff; font-size: 14px; font-weight: bold; }
-QLabel#timeLabel { color: #9aa4b2; font-size: 12px; }
-QLabel#folderTitle { color: #7d8794; font-size: 12px; font-weight: bold; }
+QPushButton#playPauseBtn:pressed { background: #1a55c8; }
+QLabel#titleLabel { color: #ffffff; font-size: 15px; font-weight: bold; }
+QLabel#timeLabel { color: #9fb0c8; font-size: 12px; }
+QLabel#folderTitle { color: #8494a8; font-size: 11px; font-weight: bold; letter-spacing: 2px; }
 QLineEdit#searchEdit {
-    background: #20242c;
-    border: 1px solid #333a45;
-    border-radius: 4px;
+    background: #101a2b;
+    border: 1px solid #2f4468;
+    border-radius: 8px;
     padding: 4px 8px;
-    color: #e8e8e8;
+    color: #e6e9f0;
 }
-QSlider::groove:horizontal { height: 4px; background: #3a4150; border-radius: 2px; }
-QSlider::handle:horizontal { width: 12px; height: 12px; margin: -5px 0; border-radius: 6px; background: #2d6cdf; }
-QSlider::sub-page:horizontal { background: #2d6cdf; border-radius: 2px; }
 QVideoWidget { background: #000000; }
 )");
 
@@ -102,7 +93,7 @@ VideoPlayerWidget::VideoPlayerWidget(QWidget* parent)
     setObjectName(QStringLiteral("VideoPlayerWidget"));
     setWindowTitle(QStringLiteral("视频播放器"));
     setWindowFlags(Qt::FramelessWindowHint | Qt::Window);
-    setStyleSheet(kVideoStyle);
+    Ui::applyDark(this, kVideoStyle);
 
     setupUi();
 
@@ -120,7 +111,7 @@ VideoPlayerWidget::VideoPlayerWidget(QWidget* parent)
     volumeSaveTimer->setSingleShot(true);
     volumeSaveTimer->setInterval(300);
     connect(volumeSaveTimer, &QTimer::timeout, this, [this]() {
-        QSettings settings("MyCompany", "RestReminderApp");
+        QSettings settings(AppSettings::org(), AppSettings::app());
         settings.setValue("videoVolume", lastVolume);
     });
 
@@ -190,6 +181,7 @@ VideoPlayerWidget::VideoPlayerWidget(QWidget* parent)
         resize(qMax(width(), 1080), qMax(height(), 720));
     }
     updateTitle();
+    Ui::keepOnScreen(this);
 
     // 让方向键、滚轮、标题栏拖拽在各子控件上也生效（子控件不会吃掉这些事件）
     QList<QWidget*> watchers;
@@ -208,9 +200,14 @@ VideoPlayerWidget::VideoPlayerWidget(QWidget* parent)
 }
 
 VideoPlayerWidget::~VideoPlayerWidget() {
+    // 后台可能还在找视频：让它收工并等一下，免得程序退出时线程还在跑
+    if (folderScanCancel)
+        folderScanCancel->store(true);
+    if (folderScanThread && folderScanThread->isRunning())
+        folderScanThread->wait(3000);
     saveGeometry();
     // 记住上次播放的视频和进度，下次打开自动恢复
-    QSettings settings("MyCompany", "RestReminderApp");
+    QSettings settings(AppSettings::org(), AppSettings::app());
     QString file = player->currentFile();
     if (!file.isEmpty()) {
         settings.setValue("videoLastFile", file);
@@ -219,7 +216,20 @@ VideoPlayerWidget::~VideoPlayerWidget() {
 }
 
 void VideoPlayerWidget::playPauseBtnIdle() {
-    playBtn->setText(QStringLiteral("播放"));
+    setPlayPauseUi(false);
+}
+
+void VideoPlayerWidget::setPlayPauseUi(bool playing) {
+    playBtn->setIcon(Ui::icon(playing ? QStringLiteral("pause") : QStringLiteral("play"),
+                              QColor(255, 255, 255)));
+    playBtn->setToolTip(playing ? QStringLiteral("暂停") : QStringLiteral("播放"));
+}
+
+void VideoPlayerWidget::updateMuteBtnUi() {
+    const bool muted = muteBtn->isChecked();
+    muteBtn->setIcon(Ui::icon(muted ? QStringLiteral("volume-x") : QStringLiteral("volume"),
+                              QColor(0xdb, 0xe4, 0xf0)));
+    muteBtn->setToolTip(muted ? QStringLiteral("取消静音") : QStringLiteral("静音"));
 }
 
 void VideoPlayerWidget::setupUi() {
@@ -258,7 +268,10 @@ void VideoPlayerWidget::setupUi() {
     QLabel* folderTitle = new QLabel(QStringLiteral("文件夹"), this);
     folderTitle->setObjectName(QStringLiteral("folderTitle"));
 
-    openFolderBtn = new QPushButton(QStringLiteral("打开视频文件夹"), this);
+    openFolderBtn = new QPushButton(this);
+    openFolderBtn->setIcon(Ui::icon(QStringLiteral("folder"), QColor(0xdb, 0xe4, 0xf0)));
+    openFolderBtn->setToolTip(QStringLiteral("打开视频文件夹"));
+    openFolderBtn->setFixedWidth(34);
 
     leftBox = new QWidget(this);
     QVBoxLayout* leftLayout = new QVBoxLayout(leftBox);
@@ -276,16 +289,29 @@ void VideoPlayerWidget::setupUi() {
     positionSlider = new QSlider(Qt::Horizontal, this);
     positionSlider->setRange(0, 0);
 
-    prevBtn = new QPushButton(QStringLiteral("上一部"), this);
-    playBtn = new QPushButton(QStringLiteral("播放"), this);
+    // 播放器按钮一律只放图标，说明放 tooltip；播放/暂停、静音、播放模式的图标随状态换
+    const QColor iconClr(0xdb, 0xe4, 0xf0);
+    prevBtn = new QPushButton(this);
+    prevBtn->setIcon(Ui::icon(QStringLiteral("prev"), iconClr));
+    prevBtn->setToolTip(QStringLiteral("上一部"));
+    playBtn = new QPushButton(this);
+    setPlayPauseUi(false);
     playBtn->setObjectName(QStringLiteral("playPauseBtn"));
-    nextBtn = new QPushButton(QStringLiteral("下一部"), this);
-    stopBtn = new QPushButton(style()->standardIcon(QStyle::SP_MediaStop), QStringLiteral("停止"), this);
-    fullscreenBtn = new QPushButton(QStringLiteral("全屏"), this);
-    fullscreenBtn->setMinimumWidth(80);
-    muteBtn = new QPushButton(QStringLiteral("静音"), this);
+    nextBtn = new QPushButton(this);
+    nextBtn->setIcon(Ui::icon(QStringLiteral("next"), iconClr));
+    nextBtn->setToolTip(QStringLiteral("下一部"));
+    stopBtn = new QPushButton(this);
+    stopBtn->setIcon(Ui::icon(QStringLiteral("stop"), iconClr));
+    stopBtn->setToolTip(QStringLiteral("停止"));
+    fullscreenBtn = new QPushButton(this);
+    fullscreenBtn->setIcon(Ui::icon(QStringLiteral("expand"), iconClr));
+    fullscreenBtn->setToolTip(QStringLiteral("全屏"));
+    fullscreenBtn->setFixedWidth(34);
+    muteBtn = new QPushButton(this);
+    muteBtn->setIcon(Ui::icon(QStringLiteral("volume"), iconClr));
+    muteBtn->setToolTip(QStringLiteral("静音"));
     muteBtn->setCheckable(true);
-    modeBtn = new QPushButton(QStringLiteral("顺序"), this);
+    modeBtn = new QPushButton(this);
     modeBtn->setToolTip(QStringLiteral("点击切换：顺序 → 循环 → 随机"));
     speedBtn = new QPushButton(QStringLiteral("1.0x"), this);
     speedBtn->setToolTip(QStringLiteral("点击切换播放速度"));
@@ -343,11 +369,16 @@ void VideoPlayerWidget::openFolder() {
     navigateFolder(dir);
 }
 
-bool VideoPlayerWidget::isVideoFile(const QString& suffix) const {
+// 能播的视频后缀
+static bool videoSuffixOk(const QString& suffix) {
     return suffix == "mp4" || suffix == "avi" || suffix == "mkv" || suffix == "wmv"
         || suffix == "flv" || suffix == "mov" || suffix == "webm" || suffix == "m4v"
         || suffix == "ts" || suffix == "rm" || suffix == "rmvb" || suffix == "mpg"
         || suffix == "mpeg" || suffix == "3gp";
+}
+
+bool VideoPlayerWidget::isVideoFile(const QString& suffix) const {
+    return videoSuffixOk(suffix);
 }
 
 QString VideoPlayerWidget::displayName(const QString& path) const {
@@ -365,51 +396,136 @@ QString VideoPlayerWidget::fileMetaLine(const QString& path) const {
     return QStringLiteral("%1 KB").arg(bytes / 1024.0, 0, 'f', 0);
 }
 
-QStringList VideoPlayerWidget::collectVideosFromDir(const QString& path, int depth) const {
-    if (depth > 1) return QStringList();
+// 往下找视频时都不跟随符号链接 / 目录联接：用户目录下那几个指回上级的联接会让递归成环
+static const QDir::Filters kScanFilter =
+    QDir::Files | QDir::Dirs | QDir::NoDotAndDotDot | QDir::NoSymLinks;
+
+// 扫描出来的路径和 mpv 报回来的路径写法可能不一样（分隔符、绝对/相对），比之前先统一
+static QString normVideoPath(const QString& path) {
+    return QDir::cleanPath(QDir::fromNativeSeparators(path));
+}
+
+// 扫描中途的“该收工了”检查：每看过 32 项看一眼标记，作废的扫描就不用把整棵目录树走完
+struct ScanCancel {
+    const std::atomic_bool* flag;
+    int ticks = 0;
+    bool operator()() { return flag && (++ticks & 0x1F) == 0 && flag->load(); }
+};
+
+// 左侧列表的一行
+struct FolderEntry {
+    QString path;         // 文件夹 / 视频文件的完整路径
+    QString type;         // "dir" 里面有视频的子文件夹；"file" 能播的视频
+    QStringList videos;   // 点这一行时播放的列表：子文件夹里的全部视频 / 这一个文件
+};
+
+// 扫完一个文件夹的结果
+struct FolderScan {
+    QVector<FolderEntry> entries;   // 该显示的行：能播的视频 + 里面确实有视频的子文件夹
+    QStringList videos;             // 这个文件夹（含任意深的子文件夹）的全部视频，顺序和左侧列表一致
+};
+
+// 文件夹里（含任意深的子文件夹）全部能播的视频，按名字顺序
+static QStringList scanVideos(const QString& path, ScanCancel* cancel) {
     QStringList out;
     QDir dir(path);
-    QFileInfoList entries = dir.entryInfoList(QDir::Files | QDir::Dirs | QDir::NoDotAndDotDot);
+    const QFileInfoList entries = dir.entryInfoList(kScanFilter, QDir::Name | QDir::IgnoreCase);
     for (const QFileInfo& entry : entries) {
-        if (entry.isDir()) {
-            out += collectVideosFromDir(entry.absoluteFilePath(), depth + 1);
-        }
-        else if (entry.isFile() && isVideoFile(entry.suffix().toLower())) {
+        if ((*cancel)())
+            return out;
+        if (entry.isDir())
+            out += scanVideos(entry.absoluteFilePath(), cancel);
+        else if (videoSuffixOk(entry.suffix().toLower()))
             out.append(entry.absoluteFilePath());
-        }
     }
     return out;
 }
 
+// 列出一个文件夹里该显示的行：能播的视频，以及往里找确实有视频的子文件夹；
+// 顺手把这个文件夹的全部视频收成播放列表，点行的时候就不用再扫一遍
+static FolderScan scanFolder(const QString& path, const std::atomic_bool* cancel) {
+    FolderScan out;
+    ScanCancel stop{ cancel };
+    QDir dir(path);
+    const QFileInfoList entries = dir.entryInfoList(kScanFilter, QDir::Name | QDir::IgnoreCase);
+    for (const QFileInfo& entry : entries) {
+        if (stop())
+            break;
+        if (entry.isDir()) {
+            const QStringList sub = scanVideos(entry.absoluteFilePath(), &stop);
+            if (!sub.isEmpty())
+                out.entries.append({ entry.absoluteFilePath(), QStringLiteral("dir"), sub });
+        }
+        else if (videoSuffixOk(entry.suffix().toLower())) {
+            out.entries.append({ entry.absoluteFilePath(), QStringLiteral("file"),
+                                 QStringList() << entry.absoluteFilePath() });
+        }
+    }
+    for (const FolderEntry& e : out.entries)
+        out.videos += e.videos;
+    return out;
+}
+
 void VideoPlayerWidget::rebuildFolderView() {
+    // 上一次扫描作废：编号加一让它的结果被丢弃，并让它提前收工
+    const quint64 gen = ++folderScanGen;
+    if (folderScanCancel)
+        folderScanCancel->store(true);
+
     bool blocked = folderView->blockSignals(true);
     folderView->clear();
     folderView->blockSignals(blocked);
+    folderVideos.clear();
     if (folderNavPath.isEmpty() || !QDir(folderNavPath).exists()) return;
     QListWidgetItem* upItem = new QListWidgetItem(
         QString(QChar(0x2190)) + QStringLiteral(" 返回上级"), folderView);
     upItem->setData(Qt::UserRole, QStringLiteral("__up__"));
     upItem->setData(Qt::UserRole + 1, QStringLiteral("up"));
-    QDir root(folderNavPath);
-    QFileInfoList entries = root.entryInfoList(QDir::Files | QDir::Dirs | QDir::NoDotAndDotDot);
-    std::sort(entries.begin(), entries.end(),
-        [](const QFileInfo& a, const QFileInfo& b) {
-            return a.fileName().toLower() < b.fileName().toLower();
-        });
-    for (const QFileInfo& entry : entries) {
-        QString label = entry.fileName();
-        QListWidgetItem* item;
-        if (entry.isDir()) {
-            item = new QListWidgetItem(QStringLiteral("[目录] ") + label, folderView);
-            item->setData(Qt::UserRole, entry.absoluteFilePath());
-            item->setData(Qt::UserRole + 1, QStringLiteral("dir"));
+
+    // 每个子文件夹都要往里找有没有视频，目录树很大时要扫一会儿：放到后台线程跑，
+    // 扫完再回来填列表。期间先放一行占位
+    const QString path = folderNavPath;
+    QListWidgetItem* busyItem = new QListWidgetItem(QStringLiteral("正在查找视频…"), folderView);
+    busyItem->setFlags(Qt::NoItemFlags);
+
+    const auto cancel = folderScanCancel = std::make_shared<std::atomic_bool>(false);
+    const auto result = std::make_shared<FolderScan>();
+    QThread* thread = folderScanThread = QThread::create([path, result, cancel]() {
+        *result = scanFolder(path, cancel.get());
+    });
+    connect(thread, &QThread::finished, this, [this, thread, result, gen, busyItem]() {
+        if (folderScanThread == thread)
+            folderScanThread = nullptr;
+        if (gen != folderScanGen) return;   // 已经切到别的文件夹了
+        delete folderView->takeItem(folderView->row(busyItem));
+        for (const FolderEntry& e : result->entries) {
+            const QString label = e.type == QLatin1String("dir")
+                ? QStringLiteral("[目录] ") + QFileInfo(e.path).fileName()
+                : QFileInfo(e.path).fileName();
+            QListWidgetItem* item = new QListWidgetItem(label, folderView);
+            item->setData(Qt::UserRole, e.path);
+            item->setData(Qt::UserRole + 1, e.type);
+            item->setData(Qt::UserRole + 2, e.videos);
         }
-        else if (entry.isFile() && isVideoFile(entry.suffix().toLower())) {
-            item = new QListWidgetItem(label, folderView);
-            item->setData(Qt::UserRole, entry.absoluteFilePath());
-            item->setData(Qt::UserRole + 1, QStringLiteral("file"));
+        folderVideos = result->videos;
+        // 进入新文件夹：等列表扫出来再从这个文件夹的第一个视频开始播（视频列表是扫描时顺手收的，
+        // 界面上不用再同步扫一遍）
+        if (playAfterScan) {
+            playAfterScan = false;
+            playPaths(folderVideos, -1);
         }
-    }
+        // 恢复上次播放：视频已经先播起来了，这里把“只有它一个”的列表换成所在文件夹的全部视频，接着播
+        else if (adoptScanPlaylist) {
+            adoptScanPlaylist = false;
+            const int idx = folderVideos.indexOf(normVideoPath(player->currentFile()));
+            if (idx >= 0) {
+                currentPaths = folderVideos;
+                currentIndex = idx;
+            }
+        }
+    });
+    connect(thread, &QThread::finished, thread, &QObject::deleteLater);
+    thread->start();
 }
 
 void VideoPlayerWidget::onFolderViewChanged(int row) {
@@ -420,11 +536,11 @@ void VideoPlayerWidget::onFolderViewChanged(int row) {
     QString type = item->data(Qt::UserRole + 1).toString();
     if (type == QStringLiteral("dir")) {
         currentView = path;
-        playPaths(collectVideosFromDir(path, 0), -1);
+        playPaths(item->data(Qt::UserRole + 2).toStringList(), -1);
     }
     else if (type == QStringLiteral("file")) {
-        // 以该文件所在文件夹的全部视频作为播放列表，从当前文件开始，保证上/下一部可用
-        QStringList all = collectVideosFromDir(QFileInfo(path).absolutePath(), 0);
+        // 以当前文件夹的全部视频作为播放列表，从点的这个开始，保证上/下一部可用
+        QStringList all = folderVideos;
         int idx = all.indexOf(path);
         if (idx < 0) {
             all = QStringList() << path;
@@ -465,9 +581,11 @@ void VideoPlayerWidget::onFolderDoubleClicked(QListWidgetItem* item) {
 void VideoPlayerWidget::navigateFolder(const QString& path) {
     if (path.isEmpty() || !QDir(path).exists()) return;
     folderNavPath = path;
-    rebuildFolderView();
     currentView = path;
-    playPaths(collectVideosFromDir(path, 0), -1);
+    // 视频列表和左侧列表一起在后台扫描里出，扫完再从这个文件夹的第一个视频开始播
+    playAfterScan = true;
+    adoptScanPlaylist = false;
+    rebuildFolderView();
 }
 
 void VideoPlayerWidget::playPaths(const QStringList& paths, int startIdx) {
@@ -480,7 +598,7 @@ void VideoPlayerWidget::playPaths(const QStringList& paths, int startIdx) {
     else {
         currentIndex = -1;
         player->stop();
-        playBtn->setText(QStringLiteral("播放"));
+        setPlayPauseUi(false);
         titleLabel->setText(QStringLiteral("文件夹中没有视频"));
     }
 }
@@ -491,7 +609,7 @@ void VideoPlayerWidget::playAt(int idx) {
     currentIndex = idx;
     player->loadFile(currentPaths.at(idx));
     player->play();
-    playBtn->setText(QStringLiteral("暂停"));
+    setPlayPauseUi(true);
     updateTitle();
 }
 
@@ -510,7 +628,7 @@ void VideoPlayerWidget::playRandom() {
 
 
 int VideoPlayerWidget::playlistIndex() const {
-    return currentPaths.indexOf(player->currentFile());
+    return currentPaths.indexOf(normVideoPath(player->currentFile()));
 }
 
 bool VideoPlayerWidget::playlistHasMore() const {
@@ -521,11 +639,11 @@ bool VideoPlayerWidget::playlistHasMore() const {
 void VideoPlayerWidget::playPause() {
     if (player->isPlaying()) {
         player->pause();
-        playBtn->setText(QStringLiteral("播放"));
+        setPlayPauseUi(false);
     }
     else {
         player->play();
-        playBtn->setText(QStringLiteral("暂停"));
+        setPlayPauseUi(true);
     }
 }
 
@@ -555,7 +673,7 @@ void VideoPlayerWidget::prevVideo() {
 void VideoPlayerWidget::stopPlay() {
     player->stop();
     _pendingSeek = -1;
-    playBtn->setText(QStringLiteral("播放"));
+    setPlayPauseUi(false);
     positionSlider->setValue(0);
     timeLabel->setText(QStringLiteral("00:00 / 00:00"));
 }
@@ -604,6 +722,7 @@ void VideoPlayerWidget::toggleMute() {
         player->setVolume(lastVolume);
         volumeSlider->setValue(lastVolume);
     }
+    updateMuteBtnUi();
 }
 
 void VideoPlayerWidget::updatePosition(qint64 pos) {
@@ -652,6 +771,7 @@ void VideoPlayerWidget::updateVolume(int v) {
     player->setVolume(v);
     lastVolume = v;
     muteBtn->setChecked(v == 0);
+    updateMuteBtnUi();
     // 节流写注册表：停止调节 300ms 后才保存，避免长按音量键时频繁 I/O
     if (volumeSaveTimer) volumeSaveTimer->start();
 }
@@ -671,7 +791,7 @@ void VideoPlayerWidget::updateTitle() {
 }
 
 void VideoPlayerWidget::loadVolumeFromSettings() {
-    QSettings settings("MyCompany", "RestReminderApp");
+    QSettings settings(AppSettings::org(), AppSettings::app());
     int vol = settings.value("videoVolume", 80).toInt();
     if (vol < 0) vol = 0;
     if (vol > 100) vol = 100;
@@ -681,12 +801,12 @@ void VideoPlayerWidget::loadVolumeFromSettings() {
 }
 
 void VideoPlayerWidget::saveGeometry() {
-    QSettings settings("MyCompany", "RestReminderApp");
+    QSettings settings(AppSettings::org(), AppSettings::app());
     settings.setValue("videoWinGeo", QWidget::saveGeometry());
 }
 
 void VideoPlayerWidget::restoreGeometry() {
-    QSettings settings("MyCompany", "RestReminderApp");
+    QSettings settings(AppSettings::org(), AppSettings::app());
     QByteArray geo = settings.value("videoWinGeo").toByteArray();
     if (!geo.isEmpty()) {
         QWidget::restoreGeometry(geo);
@@ -727,20 +847,25 @@ void VideoPlayerWidget::cyclePlayMode() {
     else if (playMode == PlayMode::Loop) playMode = PlayMode::Shuffle;
     else playMode = PlayMode::Order;
     applyPlayModeUI();
-    QSettings settings("MyCompany", "RestReminderApp");
+    QSettings settings(AppSettings::org(), AppSettings::app());
     settings.setValue("videoPlayMode", static_cast<int>(playMode));
 }
 
 void VideoPlayerWidget::applyPlayModeUI() {
+    const QColor iconClr(0xdb, 0xe4, 0xf0);
+    QString tip;
+    QString name;
     switch (playMode) {
-    case PlayMode::Order:   modeBtn->setText(QStringLiteral("顺序")); break;
-    case PlayMode::Loop:    modeBtn->setText(QStringLiteral("循环")); break;
-    case PlayMode::Shuffle: modeBtn->setText(QStringLiteral("随机")); break;
+    case PlayMode::Order:   name = QStringLiteral("order");   tip = QStringLiteral("顺序播放"); break;
+    case PlayMode::Loop:    name = QStringLiteral("repeat");  tip = QStringLiteral("循环播放"); break;
+    case PlayMode::Shuffle: name = QStringLiteral("shuffle"); tip = QStringLiteral("随机播放"); break;
     }
+    modeBtn->setIcon(Ui::icon(name, iconClr));
+    modeBtn->setToolTip(tip + QStringLiteral("；点击切换"));
 }
 
 void VideoPlayerWidget::loadPlayModeFromSettings() {
-    QSettings settings("MyCompany", "RestReminderApp");
+    QSettings settings(AppSettings::org(), AppSettings::app());
     int m = settings.value("videoPlayMode", 0).toInt();
     if (m == 1) playMode = PlayMode::Loop;
     else if (m == 2) playMode = PlayMode::Shuffle;
@@ -753,7 +878,7 @@ void VideoPlayerWidget::cycleSpeed() {
     const int n = static_cast<int>(sizeof(speeds) / sizeof(speeds[0]));
     speedIndex = (speedIndex + 1) % n;
     applySpeedUI();
-    QSettings settings("MyCompany", "RestReminderApp");
+    QSettings settings(AppSettings::org(), AppSettings::app());
     settings.setValue("videoSpeedIndex", speedIndex);
 }
 
@@ -772,7 +897,7 @@ void VideoPlayerWidget::applySpeedUI() {
 }
 
 void VideoPlayerWidget::loadSpeedFromSettings() {
-    QSettings settings("MyCompany", "RestReminderApp");
+    QSettings settings(AppSettings::org(), AppSettings::app());
     speedIndex = settings.value("videoSpeedIndex", 1).toInt();  // 默认 1 → 1.0x
     applySpeedUI();
 }
@@ -821,24 +946,18 @@ void VideoPlayerWidget::onGlReady() {
 }
 
 void VideoPlayerWidget::restoreLastSession() {
-    QSettings settings("MyCompany", "RestReminderApp");
+    QSettings settings(AppSettings::org(), AppSettings::app());
     QString file = settings.value("videoLastFile").toString();
     qint64 pos = settings.value("videoLastPos", 0).toLongLong();
     if (file.isEmpty() || !QFileInfo(file).exists()) return;
 
-    // 恢复左侧导航到上次视频所在文件夹
+    // 恢复左侧导航到上次视频所在文件夹。视频先播起来不等扫描；列表扫完后
+    // 会把播放列表换成所在文件夹的全部视频，上/下一部就能用了（见 rebuildFolderView）
     folderNavPath = QFileInfo(file).absolutePath();
+    adoptScanPlaylist = true;
     rebuildFolderView();
+    playPaths(QStringList() << file, 0);
 
-    // 以所在文件夹全部视频为列表，从上次视频开始播放
-    QStringList all = collectVideosFromDir(folderNavPath, 0);
-    int idx = all.indexOf(file);
-    if (idx >= 0) {
-        playPaths(all, idx);
-    }
-    else {
-        playPaths(QStringList() << file, 0);
-    }
     // 等媒体加载完成（updateDuration）后再跳转
     _pendingSeek = pos;
     if (pos <= 0) _pendingSeek = -1;

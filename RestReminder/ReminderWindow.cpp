@@ -1,4 +1,5 @@
 ﻿#include "ReminderWindow.h"
+#include "UiKit.h"
 
 #define NOMINMAX
 #include <windows.h>
@@ -55,7 +56,7 @@ QString ReminderWindow::getRandomBackgroundImagePath() const
     // 目录优先级：设置里指定的目录 → 程序目录下的 backgroundImg → 内置图
     QStringList candidateDirs;
 
-    QSettings settings(QStringLiteral("MyCompany"), QStringLiteral("RestReminderApp"));
+    QSettings settings(AppSettings::org(), AppSettings::app());
     const QString configured = QDir::fromNativeSeparators(
         settings.value(QStringLiteral("restImageDir")).toString().trimmed());
     if (!configured.isEmpty())
@@ -100,18 +101,15 @@ QString ReminderWindow::getRandomBackgroundImagePath() const
 void ReminderWindow::setupBackground() {
     // 创建一个QLabel对象用于显示背景图片
     background = new QLabel(this);
-    // 尝试获取随机背景图片路径
-    QString randomImagePath = getRandomBackgroundImagePath();
-    if (!randomImagePath.isEmpty()) {
-        // 使用随机选择的图片
-        background->setPixmap(QPixmap(randomImagePath)
-            .scaled(size(), Qt::IgnoreAspectRatio, Qt::SmoothTransformation));
-    }
-    else {
-        // 设置QLabel的Pixmap，使用资源文件中的图片，并根据窗口大小进行平滑缩放
-        background->setPixmap(QPixmap(":/RestReminder/Resources/bjt.jpg")
-            .scaled(size(), Qt::IgnoreAspectRatio, Qt::SmoothTransformation));
-    }    
+    // 尝试获取随机背景图片路径；没有就回退到内置图
+    QString bgPath = getRandomBackgroundImagePath();
+    if (bgPath.isEmpty())
+        bgPath = QStringLiteral(":/RestReminder/Resources/bjt.jpg");
+    // 按实际显示像素来缩放（系统缩放 150% 时是窗口的 1.5 倍），铺满全屏才不糊
+    const qreal dpr = devicePixelRatioF();
+    QPixmap bg = QPixmap(bgPath).scaled(size() * dpr, Qt::IgnoreAspectRatio, Qt::SmoothTransformation);
+    bg.setDevicePixelRatio(dpr);
+    background->setPixmap(bg);
     
     // 设置QLabel的内容缩放属性，以确保图片可以自适应窗口大小
     background->setScaledContents(true);
@@ -145,7 +143,7 @@ void ReminderWindow::setupOverlay() {
     )");
 
     // 创建提示标签（文案按实际设置动态生成）
-    QSettings tipSettings("MyCompany", "RestReminderApp");
+    QSettings tipSettings(AppSettings::org(), AppSettings::app());
     const int workMinutes = tipSettings.value("interval", 60).toInt();
     const int restMinutes = tipSettings.value("restMinutes", 5).toInt();
     tip = new QLabel(QString::fromUtf8("\xE6\x82\xA8\xE5\xB7\xB2\xE8\xBF\x9E\xE7\xBB\xAD\xE5\xB7\xA5\xE4\xBD\x9C%1\xE5\x88\x86\xE9\x92\x9F\xEF\xBC\x8C\xE8\xAF\xB7\xE4\xBC\x91\xE6\x81\xAF%2\xE5\x88\x86\xE9\x92\x9F\xEF\xBC\x81")
@@ -215,7 +213,7 @@ void ReminderWindow::connectSignals() {
 
 void ReminderWindow::startCountdown()
 {
-    QSettings countdownSettings("MyCompany", "RestReminderApp");
+    QSettings countdownSettings(AppSettings::org(), AppSettings::app());
     int restMinutes = countdownSettings.value("restMinutes", 5).toInt();
     if (restMinutes < 1) restMinutes = 1;
     if (restMinutes > 60) restMinutes = 60;
@@ -255,7 +253,7 @@ void ReminderWindow::registerHotKey()
     HWND hwnd = reinterpret_cast<HWND>(winId());
 
     // 快捷键可配置：设置里改，未设置或无效时用默认 Ctrl+Alt+Shift+Del
-    QSettings settings(QStringLiteral("MyCompany"), QStringLiteral("RestReminderApp"));
+    QSettings settings(AppSettings::org(), AppSettings::app());
     const QString configured = settings.value(QStringLiteral("reminderExitHotkey"),
                                               HotkeyUtil::defaultText()).toString();
 

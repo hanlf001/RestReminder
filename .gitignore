@@ -35,6 +35,13 @@ vault.dat.bak
 /ThirdParty/kopia/*.exe
 /ThirdParty/argon2_full/
 
+# ---- Kopia 上游源码（约 250 MB，仅本地查阅用，不入库）----
+/Kopia/
+
+# ---- 本地工具与草稿 ----
+/.zcode/
+docs/卡片版*.png
+
 # ---- 与本项目无关的本地目录 ----
 /MusicSorter/
 /.vs/

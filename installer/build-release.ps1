@@ -133,8 +133,7 @@ $extra = @(
         (Join-Path $root 'dist\RestReminder\vulkan-1.dll')) },
     # 备份功能的内核：kopia.exe（约 62 MB，装包会变大）
     @{ Name = 'kopia.exe'; From = @(
-        (Join-Path $root 'ThirdParty\kopia\kopia.exe'),
-        'D:\00 Develop\AI Code\Kopia\kopia.exe') }
+        (Join-Path $root 'ThirdParty\kopia\kopia.exe')) }
 )
 
 foreach ($item in $extra) {
@@ -145,7 +144,8 @@ foreach ($item in $extra) {
     }
     $src = $item.From | Where-Object { Test-Path -LiteralPath $_ } | Select-Object -First 1
     if (-not $src) {
-        throw "缺少 $($item.Name)：请放到 ThirdParty\mpv\ 或 dist\RestReminder\ 下（获取方式见 docs\BUILD.md）"
+        $where = ($item.From | ForEach-Object { "  $_" }) -join "`n"
+        throw "缺少 $($item.Name)：请放到以下位置之一（获取方式见 docs\BUILD.md）：`n$where"
     }
     Copy-Item -LiteralPath $src -Destination $target
     Write-Host "  复制 $($item.Name) <- $src"

@@ -10,6 +10,7 @@ class MusicPlayerWidget;
 class PasswordVaultDialog;
 class UpdateChecker;
 class BackupDialog;
+class RemotePowerDialog;
 class QMenu;
 
 class RestReminder : public QWidget {
@@ -20,7 +21,8 @@ public:
     void showVideoPlayer();
     void showPasswordVault();
     void showBackupDialog();   // 备份与恢复（内置 Kopia）
-    void setupAutoStart();   // 按设置项 autoStart 写入/删除开机启动项
+    void showRemotePower();    // 远程开关机（网络唤醒 / 远程关机重启）
+    void setupAutoStart(bool force = false);   // 按设置项 autoStart 写入/删除开机启动项
 
 protected:
     void closeEvent(QCloseEvent* event) override;
@@ -53,6 +55,7 @@ private:
     MusicPlayerWidget* musicPlayerWidget = nullptr;
     QPointer<PasswordVaultDialog> vaultDialog_;
     QPointer<BackupDialog> backupDialog_;
+    QPointer<RemotePowerDialog> remotePowerDialog_;
     UpdateChecker* updater_ = nullptr;
 };
 

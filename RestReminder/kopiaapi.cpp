@@ -26,6 +26,27 @@
 
 static void logx(const QString &m);
 
+// 找 kopia.exe，不写死任何目录，工程搬到哪儿都能跑：
+//   1) 程序同目录 —— 安装包 / 绿色版的布局；
+//   2) 从程序目录逐级往上找 ThirdParty/kopia/kopia.exe —— 在源码树里直接编译运行的布局
+//      （exe 在 <工程>\x64\Release 下，离工程根两层）。
+// 都没有就返回空串，由 ensureServer() 报错。
+static QString locateKopiaExe()
+{
+    QString dir = QDir(QCoreApplication::applicationDirPath()).absolutePath();
+    for (int level = 0; level < 8; ++level) {
+        const QString beside = dir + QLatin1String("/kopia.exe");
+        if (QFileInfo::exists(beside)) return beside;
+        const QString inTree = dir + QLatin1String("/ThirdParty/kopia/kopia.exe");
+        if (QFileInfo::exists(inTree)) return inTree;
+
+        const QString parent = QDir::cleanPath(QFileInfo(dir).absolutePath());
+        if (parent == dir) break;   // 到盘符根目录了
+        dir = parent;
+    }
+    return QString();
+}
+
 KopiaApi::KopiaApi(QObject *parent) : QObject(parent)
 {
     // 服务只监听回环地址，密码每次启动随机生成，不落盘
@@ -35,9 +56,7 @@ KopiaApi::KopiaApi(QObject *parent) : QObject(parent)
 
     m_nam.setCookieJar(new QNetworkCookieJar(this));   // 自动保存会话 Cookie
 
-    m_kopiaExe = QCoreApplication::applicationDirPath() + QLatin1String("/kopia.exe");
-    if (!QFileInfo::exists(m_kopiaExe))
-        m_kopiaExe = QLatin1String("D:/00 Develop/AI Code/Kopia/kopia.exe");
+    m_kopiaExe = locateKopiaExe();
 }
 
 // ---------------------------------------------------------------- 基础状态
@@ -46,7 +65,25 @@ void KopiaApi::setServerReady(bool v)
 {
     if (m_serverReady == v) return;
     m_serverReady = v;
+    // 服务最终还是起来了（启动慢，超时的提示已经报出去了），撤掉失败状态
+    if (v && serverFailed()) setServerError(QString());
     emit serverReadyChanged();
+}
+
+// 备份服务起不来（kopia.exe 缺失、进程拉不起、启动超时）：记下原因，
+// 界面据此把“启动中”换成失败提示，之后的请求也带上这个原因
+void KopiaApi::setServerError(const QString &e)
+{
+    m_serverError = e;
+    setError(e);
+    emit serverFailedChanged();
+}
+
+// 服务地址还没拿到时请求会立刻失败，把原因带上，别只说“未就绪”
+QString KopiaApi::notReadyError() const
+{
+    if (m_serverError.isEmpty()) return QStringLiteral("服务未就绪");
+    return QStringLiteral("备份服务没有启动（%1）").arg(m_serverError.section(QLatin1Char('\n'), 0, 0));
 }
 
 void KopiaApi::setBusy(bool v)
@@ -78,7 +115,7 @@ static void logx(const QString &m)
 
 void KopiaApi::getJson(const QString &path, Callback cb)
 {
-    if (m_base.isEmpty()) { cb(QJsonDocument(), QStringLiteral("服务未就绪")); return; }
+    if (m_base.isEmpty()) { cb(QJsonDocument(), notReadyError()); return; }
     QNetworkRequest req(QUrl(m_base + path));
     applyHeaders(req);
     QNetworkReply *reply = m_nam.get(req);
@@ -105,7 +142,7 @@ void KopiaApi::getJson(const QString &path, Callback cb)
 void KopiaApi::sendJson(const QByteArray &method, const QString &path,
                         const QJsonObject &body, Callback cb)
 {
-    if (m_base.isEmpty()) { cb(QJsonDocument(), QStringLiteral("服务未就绪")); return; }
+    if (m_base.isEmpty()) { cb(QJsonDocument(), notReadyError()); return; }
     QNetworkRequest req(QUrl(m_base + path));
     applyHeaders(req);
     const QByteArray payload = QJsonDocument(body).toJson(QJsonDocument::Compact);
@@ -201,8 +238,17 @@ void KopiaApi::ensureServer()
 
     checkStaleConfig();
 
-    if (!QFileInfo::exists(m_kopiaExe)) {
-        setError(QStringLiteral("找不到 kopia.exe：%1").arg(m_kopiaExe));
+    if (m_kopiaExe.isEmpty()) {
+        // 程序开着的时候目录被移动或改名，进程记住的还是旧路径，哪儿都找不到了
+        const QString appDir = QDir::toNativeSeparators(QCoreApplication::applicationDirPath());
+        if (!QFileInfo::exists(appDir)) {
+            setServerError(QStringLiteral("程序目录现在访问不到（程序开着时被移动或改名，"
+                                          "或所在的移动硬盘、网络共享已断开），找不到 kopia.exe。"
+                                          "目录挪过位置的话，重启程序即可。\n%1").arg(appDir));
+        } else {
+            setServerError(QStringLiteral("找不到 kopia.exe：程序目录及其上级目录下的 ThirdParty\\kopia 里都没有。"
+                                          "安装版请重新安装；源码运行请按 docs\\BUILD.md 放到 ThirdParty\\kopia\\ 下。\n%1").arg(appDir));
+        }
         return;
     }
 
@@ -246,14 +292,14 @@ void KopiaApi::ensureServer()
 
     m_proc->start(m_kopiaExe, args);
     if (!m_proc->waitForStarted(4000)) {
-        setError(QStringLiteral("无法启动备份服务"));
+        setServerError(QStringLiteral("无法启动备份服务"));
         return;
     }
 
     // 兜底：15 秒内没拿到地址就报错
     QTimer::singleShot(15000, this, [this]() {
         if (m_base.isEmpty() && !m_serverReady)
-            setError(QStringLiteral("备份服务启动超时"));
+            setServerError(QStringLiteral("备份服务启动超时"));
     });
 }
 
@@ -292,7 +338,7 @@ void KopiaApi::pollServer(int attempt)
 {
     if (m_base.isEmpty()) return;
     if (attempt > 60) {
-        setError(QStringLiteral("备份服务启动超时"));
+        setServerError(QStringLiteral("备份服务启动超时"));
         return;
     }
     QTimer::singleShot(400, this, [this, attempt]() {
@@ -340,9 +386,9 @@ void KopiaApi::handleStatus(const QJsonDocument &doc)
         m_repoLocation.clear();
     }
 
+    // 只在连上 / 断开的瞬间通知一次：没连仓库时每 3 秒一次的心跳也会走到这里，
+    // 每次都通知的话界面会反复弹“已断开仓库”
     if (wasConnected != m_connected)
-        emit connectedChanged();
-    else
         emit connectedChanged();
 }
 

@@ -1,9 +1,11 @@
 ﻿#include "PasswordVaultDialog.h"
 #include "EntryEditDialog.h"
 #include "Totp.h"
+#include "UiKit.h"
 
 #include <QTableWidget>
 #include <QTableWidgetItem>
+#include <QFrame>
 #include <QComboBox>
 #include <QLineEdit>
 #include <QPushButton>
@@ -17,6 +19,7 @@
 #include <QTimer>
 #include <QDateTime>
 #include <QFileDialog>
+#include <QFontMetricsF>
 #include <QFile>
 #include <QTextStream>
 #include <QSettings>
@@ -25,46 +28,90 @@
 
 static const char* kGeoKey = "vaultWinGeo";
 
+// 工具条里两组按钮之间的竖分隔线
+static QFrame* vSep(QWidget* parent) {
+    QFrame* sep = new QFrame(parent);
+    sep->setObjectName(QStringLiteral("vsep"));
+    sep->setFixedSize(1, 16);
+    return sep;
+}
+
 PasswordVaultDialog::PasswordVaultDialog(QWidget* parent)
     : QDialog(parent)
 {
     setWindowTitle(QStringLiteral("密码库"));
-    resize(980, 580);
+    setWindowFlag(Qt::WindowContextHelpButtonHint, false);
+    resize(1000, 620);
+    Ui::applyLight(this);
 
     QVBoxLayout* mainLay = new QVBoxLayout(this);
+    mainLay->setContentsMargins(24, 20, 24, 16);
+    mainLay->setSpacing(12);
 
-    QHBoxLayout* topLay = new QHBoxLayout;
-    topLay->addWidget(new QLabel(QStringLiteral("分类："), this));
-    categoryFilter_ = new QComboBox(this);
-    categoryFilter_->addItem(QStringLiteral("全部"));
-    topLay->addWidget(categoryFilter_);
-
-    topLay->addSpacing(15);
-    topLay->addWidget(new QLabel(QStringLiteral("搜索："), this));
+    // —— 页头：标题 + 记录数，右边是搜索和分类筛选
+    QHBoxLayout* headLay = new QHBoxLayout;
+    headLay->setSpacing(10);
+    QLabel* title = new QLabel(QStringLiteral("密码库"), this);
+    title->setObjectName(QStringLiteral("pageTitle"));
+    countLabel_ = new QLabel(this);
+    countLabel_->setObjectName(QStringLiteral("pageSub"));
     searchEdit_ = new QLineEdit(this);
-    searchEdit_->setPlaceholderText(QStringLiteral("输入标题/用户名/网址关键字..."));
-    topLay->addWidget(searchEdit_, 1);
-    mainLay->addLayout(topLay);
+    searchEdit_->setPlaceholderText(QStringLiteral("搜索标题 / 用户名 / 网址 / 备注…"));
+    searchEdit_->setClearButtonEnabled(true);
+    searchEdit_->setFixedWidth(280);
+    categoryFilter_ = new QComboBox(this);
+    categoryFilter_->setFixedWidth(150);
+    categoryFilter_->addItem(QStringLiteral("全部"));
 
-    // 排序行：置顶 / 上移一条 / 下移一条 / 置底
-    QHBoxLayout* sortLay = new QHBoxLayout;
-    sortLay->addWidget(new QLabel(QStringLiteral("排序："), this));
-    moveTopBtn_ = new QPushButton(QStringLiteral("置顶"), this);
-    moveUpBtn_ = new QPushButton(QStringLiteral("上移一条"), this);
-    moveDownBtn_ = new QPushButton(QStringLiteral("下移一条"), this);
-    moveBottomBtn_ = new QPushButton(QStringLiteral("置底"), this);
-    sortLay->addWidget(moveTopBtn_);
-    sortLay->addWidget(moveUpBtn_);
-    sortLay->addWidget(moveDownBtn_);
-    sortLay->addWidget(moveBottomBtn_);
-    QLabel* sortHint = new QLabel(QStringLiteral("选中一行后调整顺序，顺序会自动保存"), this);
-    sortHint->setStyleSheet(QStringLiteral("color:#888;"));
-    sortLay->addSpacing(10);
-    sortLay->addWidget(sortHint);
-    sortLay->addStretch();
-    mainLay->addLayout(sortLay);
+    headLay->addWidget(title);
+    headLay->addSpacing(6);
+    headLay->addWidget(countLabel_);
+    headLay->addStretch(1);
+    headLay->addWidget(searchEdit_);
+    headLay->addWidget(categoryFilter_);
+    mainLay->addLayout(headLay);
 
-    table_ = new QTableWidget(this);
+    // —— 表格卡：工具条 + 列表
+    QVBoxLayout* cb = nullptr;
+    QFrame* card = Ui::newCard(this, &cb, "card", 10, 8);
+    mainLay->addWidget(card, 1);
+
+    // 工具条一律只放图标，说明放 tooltip（悬停显示）
+    QPushButton* addBtn = Ui::makeIconBtn(QStringLiteral("plus"), QStringLiteral("新增一条记录"), card, "primary", "xs");
+    editBtn_ = Ui::makeIconBtn(QStringLiteral("pencil"), QStringLiteral("编辑选中的记录"), card, "", "xs");
+    delBtn_ = Ui::makeIconBtn(QStringLiteral("trash"), QStringLiteral("删除选中的记录"), card, "danger", "xs");
+    copyUserBtn_ = Ui::makeIconBtn(QStringLiteral("user"), QStringLiteral("复制用户名"), card, "", "xs");
+    copyPwdBtn_ = Ui::makeIconBtn(QStringLiteral("key"), QStringLiteral("复制密码"), card, "", "xs");
+    QPushButton* copyTotpBtn = Ui::makeIconBtn(QStringLiteral("clock"), QStringLiteral("复制动态码"), card, "", "xs");
+    QPushButton* exportBtn = Ui::makeIconBtn(QStringLiteral("download"), QStringLiteral("把全部记录导出为 CSV 文件"), card, "", "xs");
+    // 排序：置顶 / 上移一条 / 下移一条 / 置底
+    moveTopBtn_ = Ui::makeIconBtn(QStringLiteral("top"), QStringLiteral("移到最前面"), card, "", "xs");
+    moveUpBtn_ = Ui::makeIconBtn(QStringLiteral("chev-up"), QStringLiteral("上移一条"), card, "", "xs");
+    moveDownBtn_ = Ui::makeIconBtn(QStringLiteral("chev-down"), QStringLiteral("下移一条"), card, "", "xs");
+    moveBottomBtn_ = Ui::makeIconBtn(QStringLiteral("bottom"), QStringLiteral("移到最后面"), card, "", "xs");
+
+    QHBoxLayout* tools = new QHBoxLayout;
+    tools->setSpacing(6);
+    tools->addWidget(addBtn);
+    tools->addWidget(editBtn_);
+    tools->addWidget(delBtn_);
+    tools->addWidget(vSep(card));
+    tools->addWidget(copyUserBtn_);
+    tools->addWidget(copyPwdBtn_);
+    tools->addWidget(copyTotpBtn);
+    tools->addWidget(exportBtn);
+    tools->addStretch(1);
+    QLabel* sortHint = new QLabel(QStringLiteral("选中一行后调整顺序，顺序会自动保存"), card);
+    sortHint->setObjectName(QStringLiteral("hint"));
+    tools->addWidget(sortHint);
+    tools->addSpacing(4);
+    tools->addWidget(moveTopBtn_);
+    tools->addWidget(moveUpBtn_);
+    tools->addWidget(moveDownBtn_);
+    tools->addWidget(moveBottomBtn_);
+    cb->addLayout(tools);
+
+    table_ = new QTableWidget(card);
     table_->setColumnCount(6);
     table_->setHorizontalHeaderLabels({
         QStringLiteral("标题"),
@@ -78,30 +125,26 @@ PasswordVaultDialog::PasswordVaultDialog(QWidget* parent)
     table_->setSelectionMode(QAbstractItemView::SingleSelection);
     table_->setEditTriggers(QAbstractItemView::NoEditTriggers);
     table_->setAlternatingRowColors(true);
+    table_->setShowGrid(false);
+    table_->setWordWrap(false);
     table_->horizontalHeader()->setStretchLastSection(true);
+    table_->horizontalHeader()->setHighlightSections(false);
+    // 表头文字和单元格一样靠左，宽列（备注）上不会飘到中间去
+    table_->horizontalHeader()->setDefaultAlignment(Qt::AlignLeft | Qt::AlignVCenter);
     table_->verticalHeader()->setVisible(false);
-    mainLay->addWidget(table_);
+    table_->verticalHeader()->setDefaultSectionSize(36);
+    cb->addWidget(table_, 1);
+
+    // —— 底部：提示 + 锁定 / 关闭
+    QPushButton* lockBtn = Ui::makeIconBtn(QStringLiteral("lock"), QStringLiteral("立即锁定密码库，需要重新输入主密码"), this);
+    QPushButton* closeBtn = Ui::makeBtn(QStringLiteral("关闭"), this);
 
     QHBoxLayout* btnLay = new QHBoxLayout;
-    QPushButton* addBtn = new QPushButton(QStringLiteral("新增"), this);
-    editBtn_ = new QPushButton(QStringLiteral("编辑"), this);
-    delBtn_ = new QPushButton(QStringLiteral("删除"), this);
-    copyUserBtn_ = new QPushButton(QStringLiteral("复制用户名"), this);
-    copyPwdBtn_ = new QPushButton(QStringLiteral("复制密码"), this);
-    QPushButton* copyTotpBtn = new QPushButton(QStringLiteral("复制动态码"), this);
-    QPushButton* exportBtn = new QPushButton(QStringLiteral("导出 CSV"), this);
-    QPushButton* lockBtn = new QPushButton(QStringLiteral("立即锁定"), this);
-    QPushButton* closeBtn = new QPushButton(QStringLiteral("关闭"), this);
-
-    btnLay->addWidget(addBtn);
-    btnLay->addWidget(editBtn_);
-    btnLay->addWidget(delBtn_);
-    btnLay->addSpacing(10);
-    btnLay->addWidget(copyUserBtn_);
-    btnLay->addWidget(copyPwdBtn_);
-    btnLay->addWidget(copyTotpBtn);
-    btnLay->addWidget(exportBtn);
-    btnLay->addStretch();
+    btnLay->setSpacing(8);
+    QLabel* tip = new QLabel(QStringLiteral("双击条目可编辑；复制出去的内容 20 秒后自动从剪贴板清除"), this);
+    tip->setObjectName(QStringLiteral("hint"));
+    btnLay->addWidget(tip);
+    btnLay->addStretch(1);
     btnLay->addWidget(lockBtn);
     btnLay->addWidget(closeBtn);
     mainLay->addLayout(btnLay);
@@ -147,7 +190,7 @@ PasswordVaultDialog::PasswordVaultDialog(QWidget* parent)
     // 布局建好之后再恢复上次拖动的窗口大小/位置（与音乐播放器一致的做法，
     // 否则 layout 的 minimumSizeHint 会把尺寸顶回去）
     {
-        QSettings st("MyCompany", "RestReminderApp");
+        QSettings st(AppSettings::org(), AppSettings::app());
         QByteArray geo = st.value(kGeoKey).toByteArray();
         if (!geo.isEmpty()) {
             restoreGeometry(geo);
@@ -168,6 +211,7 @@ PasswordVaultDialog::PasswordVaultDialog(QWidget* parent)
             }
         }
     }
+    Ui::keepOnScreen(this);
 }
 
 QStringList PasswordVaultDialog::collectCategories() const {
@@ -206,7 +250,18 @@ void PasswordVaultDialog::reloadTable() {
         visibleRows_.append(i);
     }
 
+    // 页头显示共几条；筛选后显示“几条 / 共几条”
+    countLabel_->setText(visibleRows_.size() == entries_.size()
+        ? QStringLiteral("共 %1 条").arg(entries_.size())
+        : QStringLiteral("显示 %1 / %2 条")
+              .arg(visibleRows_.size()).arg(entries_.size()));
     table_->setRowCount(visibleRows_.size());
+
+    // 动态码用等宽字体，数字宽度一致不跳动
+    QFont codeFont = table_->font();
+    codeFont.setFamily(QStringLiteral("Consolas"));
+    codeFont.setBold(true);
+
     for (int r = 0; r < visibleRows_.size(); ++r) {
         const VaultEntry& e = entries_[visibleRows_[r]];
         auto setItem = [&](int col, const QString& text) {
@@ -220,8 +275,13 @@ void PasswordVaultDialog::reloadTable() {
         setItem(5, e.notes);
         // 动态码列占位，onRefreshTotp 里填
         setItem(3, QStringLiteral("—"));
+        table_->item(r, 3)->setFont(codeFont);
     }
     table_->resizeColumnsToContents();
+    // 动态码列按最宽的内容（“000000  (00s)”）留够宽度，免得每秒刷新时被截成省略号
+    const qreal codeW = QFontMetricsF(codeFont).horizontalAdvance(QStringLiteral("000000  (00s)")) + 28;
+    if (table_->columnWidth(3) < codeW)
+        table_->setColumnWidth(3, static_cast<int>(codeW));
     table_->resizeRowsToContents();
     onRefreshTotp();
     onSelectionChanged();
@@ -234,10 +294,12 @@ void PasswordVaultDialog::updateTotpColumn() {
         if (!it) continue;
         if (e.totpSecret.isEmpty()) {
             it->setText(QStringLiteral("—"));
+            it->setForeground(QColor(QStringLiteral("#6b7a8d")));
         } else {
             QString code = Totp::generate(e.totpSecret);
             int rem = Totp::remainingSeconds();
             it->setText(QStringLiteral("%1  (%2s)").arg(code).arg(rem));
+            it->setForeground(QColor(QStringLiteral("#2b6ef2")));
         }
     }
 }
@@ -297,10 +359,10 @@ void PasswordVaultDialog::onDelete() {
     int idx = visibleRows_[row];
     const VaultEntry& e = entries_[idx];
 
-    auto ret = QMessageBox::question(this, QStringLiteral("确认删除"),
-        QStringLiteral("确定要删除「%1」这条记录吗？此操作不可恢复。").arg(e.title),
-        QMessageBox::Yes | QMessageBox::No, QMessageBox::No);
-    if (ret != QMessageBox::Yes) return;
+    if (!Ui::confirm(this, QStringLiteral("删除记录"),
+                     QStringLiteral("确定要删除「%1」这条记录吗？此操作不可恢复。").arg(e.title),
+                     QStringLiteral("删除"), true))
+        return;
 
     entries_.removeAt(idx);
     CryptoVault::instance().setEntries(entries_);
@@ -452,19 +514,19 @@ void PasswordVaultDialog::onRefreshTotp() {
 }
 
 void PasswordVaultDialog::done(int r) {
-    QSettings st("MyCompany", "RestReminderApp");
+    QSettings st(AppSettings::org(), AppSettings::app());
     st.setValue(kGeoKey, saveGeometry());
     QDialog::done(r);
 }
 
 PasswordVaultDialog::~PasswordVaultDialog() {
     // 程序退出时窗口可能还开着，这里兜底再存一次
-    QSettings st("MyCompany", "RestReminderApp");
+    QSettings st(AppSettings::org(), AppSettings::app());
     st.setValue(kGeoKey, saveGeometry());
 }
 
 void PasswordVaultDialog::closeEvent(QCloseEvent* e) {
-    QSettings st("MyCompany", "RestReminderApp");
+    QSettings st(AppSettings::org(), AppSettings::app());
     st.setValue(kGeoKey, saveGeometry());
     QDialog::closeEvent(e);
 }

@@ -1,4 +1,5 @@
 ﻿#include "CryptoVault.h"
+#include "UiKit.h"
 
 #include <windows.h>
 #include <bcrypt.h>
@@ -56,7 +57,7 @@ CryptoVault::CryptoVault(QObject* parent) : QObject(parent) {
     QString def = QDir(dir).filePath(QStringLiteral("vault.dat"));
 
     // 读用户自定义路径
-    QSettings s("MyCompany", "RestReminderApp");
+    QSettings s(AppSettings::org(), AppSettings::app());
     QString custom = s.value("vaultPath").toString();
     if (custom.isEmpty()) {
         // 设置丢了就退回指针文件，且目标必须真实存在
@@ -102,7 +103,7 @@ bool CryptoVault::setCustomPath(const QString& newPath, bool migrateExisting) {
     backupPath_ = fi.dir().filePath(QStringLiteral("vault.dat.bak"));
 
     // 持久化到配置
-    QSettings s("MyCompany", "RestReminderApp");
+    QSettings s(AppSettings::org(), AppSettings::app());
     s.setValue("vaultPath", newPath);
     writeVaultPointer(newPath);
 
@@ -578,3 +579,5 @@ bool CryptoVault::save() {
 
     return writeBlobToDisk(blob);
 }
+
+#include "UiKit.h"

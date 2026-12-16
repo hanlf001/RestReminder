@@ -4,5 +4,9 @@
         <file>Resources/bjt.jpg</file>
         <file>Resources/backup-logo.png</file>
         <file>Resources/arrow-down.png</file>
+        <file>Resources/arrow-up.png</file>
+        <file>Resources/arrow-down-dark.png</file>
+        <file>Resources/arrow-up-dark.png</file>
+        <file>Resources/check.png</file>
     </qresource>
 </RCC>

@@ -1,4 +1,4 @@
-#include "MpvWidget.h"
+﻿#include "MpvWidget.h"
 #include <QOpenGLContext>
 #include <QOpenGLFunctions>
 #include <QMouseEvent>
@@ -84,8 +84,12 @@ void MpvWidget::paintGL() {
     }
     handleEvent();
 
-    int w = width() * devicePixelRatio();
-    int h = height() * devicePixelRatio();
+    // 帧缓冲尺寸 = 逻辑尺寸 × 显示缩放（devicePixelRatioF 会返回 1.5 这种小数，
+    // 老代码用的 devicePixelRatio() 只给整数部分 1，mpv 便按逻辑尺寸渲染，
+    // 画面只画在左下角一块）
+    const qreal dpr = devicePixelRatioF();
+    int w = qRound(width() * dpr);
+    int h = qRound(height() * dpr);
     mpv_opengl_fbo fbo;
     fbo.fbo = defaultFramebufferObject();
     fbo.w = w;

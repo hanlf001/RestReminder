@@ -17,6 +17,9 @@ public:
 
     QString password() const;
 
+    // 上一次没解开：清空两个输入框、焦点回到第一个，并在原位显示错误
+    void prepareRetry(const QString& error);
+
 private slots:
     void onAccept();
 

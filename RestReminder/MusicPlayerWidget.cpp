@@ -1,4 +1,5 @@
 ﻿#include "MusicPlayerWidget.h"
+#include "UiKit.h"
 #include <QSettings>
 #include <QFileInfoList>
 #include <QMediaMetaData>
@@ -241,7 +242,7 @@ static QString recentFilePath() {
 // 音乐整理用的外部识别引擎（可选组件）。默认取程序目录下的 MusicSorter，
 // 也可以在设置项 sorterEngineDir 里指定。功能默认屏蔽，见下面的 kMusicSorterEnabled。
 static QString sorterEngineDir() {
-    QSettings settings(QStringLiteral("MyCompany"), QStringLiteral("RestReminderApp"));
+    QSettings settings(AppSettings::org(), AppSettings::app());
     QString dir = settings.value(QStringLiteral("sorterEngineDir")).toString().trimmed();
     if (dir.isEmpty() || !QDir(dir).exists())
         dir = QDir(QCoreApplication::applicationDirPath()).filePath(QStringLiteral("MusicSorter"));
@@ -284,19 +285,19 @@ static bool moveFileToRecycleBin(const QString& path) {
 }
 #endif
 
-// ---- 炫酷深色主题 ----
+// ---- 播放器专属样式：藏青底 + 蓝色强调（和备份窗口侧栏、其余窗口同一个蓝）。
+// 按钮 / 输入框 / 列表 / 滑块 / 菜单这些通用控件样式在 UiKit 的深色层里，和视频播放器共用 ----
 static const QString kCoolStyle = QStringLiteral(R"(
 QWidget#MusicPlayerWidget {
     background: qlineargradient(x1:0, y1:0, x2:1, y2:1,
-        stop:0 #141b2e, stop:0.5 #1c2541, stop:1 #12101f);
+        stop:0 #101a2b, stop:0.5 #16233a, stop:1 #0d1524);
     color: #e6e9f0;
     font-family: "Microsoft YaHei";
     font-size: 13px;
 }
 QWidget#titleBar {
-    background: qlineargradient(x1:0, y1:0, x2:1, y2:0,
-        stop:0 #1b2440, stop:1 #232f54);
-    border-bottom: 1px solid #2a3352;
+    background: #101a2b;
+    border-bottom: 1px solid #243553;
 }
 QLabel#titleBarLabel {
     color: #ffffff;
@@ -305,24 +306,24 @@ QLabel#titleBarLabel {
     padding-left: 14px;
     letter-spacing: 3px;
 }
-QPushButton#winBtn {
+QPushButton#winBtn, QPushButton#winBtnClose {
     background: transparent;
-    color: #9fb0d0;
+    color: #9fb0c8;
     border: none;
     border-radius: 6px;
     font-size: 14px;
     padding: 4px 12px;
 }
 QPushButton#winBtn:hover {
-    background: rgba(0, 210, 255, 60);
+    background: #243553;
     color: #ffffff;
 }
 QPushButton#winBtnClose:hover {
-    background: #e94560;
+    background: #d64545;
     color: #ffffff;
 }
 QLabel#playlistTitle, QLabel#folderTitle {
-    color: #8aa0c8;
+    color: #8494a8;
     font-size: 11px;
     font-weight: bold;
     padding: 2px 8px;
@@ -335,76 +336,30 @@ QLabel#titleLabel {
     padding: 4px 10px;
 }
 QLabel#timeLabel {
-    color: #8aa0c8;
+    color: #9fb0c8;
     font-size: 12px;
 }
 QLabel#lyricLabel {
-    color: #aac3ff;
+    color: #cfe0fd;
     font-size: 14px;
     padding: 2px 10px;
-    background: rgba(10, 14, 28, 120);
+    background: rgba(16, 26, 43, 200);
     border-radius: 6px;
 }
 QLineEdit#searchEdit {
-    background: rgba(10, 14, 28, 180);
-    border: 1px solid #3a4a77;
+    background: #101a2b;
+    border: 1px solid #2f4468;
     border-radius: 8px;
-    color: #d8dee9;
+    color: #dbe4f0;
     padding: 4px 10px;
-    selection-background-color: #e94560;
+    selection-background-color: #2b6ef2;
 }
 QLineEdit#searchEdit:focus {
-    border-color: #00d2ff;
-}
-QListWidget {
-    background: rgba(10, 14, 28, 180);
-    border: 1px solid #2a3352;
-    border-radius: 8px;
-    outline: none;
-    color: #d8dee9;
-    padding: 4px;
-}
-QListWidget::item {
-    border-radius: 6px;
-    padding: 5px 8px;
-    margin: 1px 2px;
-}
-QListWidget::item:hover {
-    background: rgba(233, 69, 96, 40);
-    color: #ffffff;
-}
-QListWidget::item:selected {
-    background: qlineargradient(x1:0, y1:0, x2:1, y2:0,
-        stop:0 #e94560, stop:1 #ff6b8b);
-    color: #ffffff;
-    font-weight: bold;
-}
-QPushButton {
-    background: qlineargradient(x1:0, y1:0, x2:0, y2:1,
-        stop:0 #2a3352, stop:1 #1b2340);
-    color: #c9d4e8;
-    border: 1px solid #3a4a77;
-    border-radius: 8px;
-    padding: 5px 12px;
-}
-QPushButton:hover {
-    background: qlineargradient(x1:0, y1:0, x2:0, y2:1,
-        stop:0 #3d4a75, stop:1 #26304f);
-    color: #ffffff;
-    border-color: #00d2ff;
-}
-QPushButton:pressed {
-    background: #e94560;
-    color: #ffffff;
-}
-QPushButton:checked {
-    background: #e94560;
-    color: #ffffff;
-    border-color: #ff6b8b;
+    border-color: #2b6ef2;
 }
 QPushButton#playPauseBtn {
     background: qlineargradient(x1:0, y1:0, x2:1, y2:1,
-        stop:0 #e94560, stop:1 #ff7a59);
+        stop:0 #2b6ef2, stop:1 #4d8bff);
     color: #ffffff;
     font-weight: bold;
     font-size: 14px;
@@ -414,80 +369,21 @@ QPushButton#playPauseBtn {
 }
 QPushButton#playPauseBtn:hover {
     background: qlineargradient(x1:0, y1:0, x2:1, y2:1,
-        stop:0 #ff5a75, stop:1 #ff8a6b);
+        stop:0 #1f5fdb, stop:1 #3d7cf5);
+}
+QPushButton#playPauseBtn:pressed {
+    background: #1a55c8;
 }
 QPushButton#addPlaylistBtn {
     background: transparent;
-    color: #00d2ff;
-    border: 1px dashed #3a6a8a;
+    color: #7fb0ff;
+    border: 1px dashed #3d5a8f;
     border-radius: 8px;
     padding: 4px;
 }
 QPushButton#addPlaylistBtn:hover {
-    background: rgba(0, 210, 255, 30);
-    border-color: #00d2ff;
-}
-QSlider::groove:horizontal {
-    height: 6px;
-    background: #25304f;
-    border-radius: 3px;
-}
-QSlider::sub-page:horizontal {
-    background: qlineargradient(x1:0, y1:0, x2:1, y2:0,
-        stop:0 #00d2ff, stop:1 #e94560);
-    border-radius: 3px;
-}
-QSlider::handle:horizontal {
-    width: 14px;
-    height: 14px;
-    margin: -4px 0;
-    border-radius: 7px;
-    background: #ffffff;
-    border: 2px solid #00d2ff;
-}
-QSlider::handle:horizontal:hover {
-    background: #00d2ff;
-}
-QScrollBar:vertical {
-    background: transparent;
-    width: 8px;
-    margin: 2px;
-}
-QScrollBar::handle:vertical {
-    background: #3a4a77;
-    border-radius: 4px;
-    min-height: 24px;
-}
-QScrollBar::handle:vertical:hover {
-    background: #00d2ff;
-}
-QScrollBar::add-line:vertical, QScrollBar::sub-line:vertical {
-    height: 0;
-}
-QMenu {
-    background: #1c2541;
-    color: #d8dee9;
-    border: 1px solid #3a4a77;
-    border-radius: 8px;
-    padding: 4px;
-}
-QMenu::item {
-    padding: 6px 18px;
-    border-radius: 5px;
-}
-QMenu::item:selected {
-    background: #e94560;
-    color: #ffffff;
-}
-QMenu::separator {
-    height: 1px;
-    background: #3a4a77;
-    margin: 4px 8px;
-}
-QToolTip {
-    background: #1c2541;
-    color: #ffffff;
-    border: 1px solid #00d2ff;
+    background: rgba(43, 110, 242, 40);
+    border-color: #2b6ef2;
 }
 )");
 
@@ -497,7 +393,7 @@ MusicPlayerWidget::MusicPlayerWidget(QWidget* parent)
     setObjectName(QStringLiteral("MusicPlayerWidget"));
     setWindowTitle(QStringLiteral("音乐播放器"));
     setWindowFlags(Qt::FramelessWindowHint | Qt::Window);
-    setStyleSheet(kCoolStyle);
+    Ui::applyDark(this, kCoolStyle);
 
 #ifdef Q_OS_WIN
     g_mediaKeyTarget = this;
@@ -526,7 +422,7 @@ MusicPlayerWidget::MusicPlayerWidget(QWidget* parent)
     player->setPlaylist(playlist);
     // 播放模式持久化：启动时恢复上次选择的模式（顺序/循环/单曲循环/随机）
     {
-        QSettings settings("MyCompany", "RestReminderApp");
+        QSettings settings(AppSettings::org(), AppSettings::app());
         int savedMode = settings.value("playbackMode", (int)QMediaPlaylist::Loop).toInt();
         if (savedMode >= (int)QMediaPlaylist::CurrentItemOnce && savedMode <= (int)QMediaPlaylist::Random) {
             playlist->setPlaybackMode(static_cast<QMediaPlaylist::PlaybackMode>(savedMode));
@@ -562,25 +458,44 @@ MusicPlayerWidget::MusicPlayerWidget(QWidget* parent)
     connect(closeBtn, &QPushButton::clicked, this, [this]() { close(); });
 
     // ---- controls ----
-    playPauseBtn = new QPushButton(QStringLiteral("播放"), this);
+    // 播放器按钮一律只放图标，说明放 tooltip；播放/暂停、静音、播放模式的图标随状态换
+    const QColor iconClr(0xdb, 0xe4, 0xf0);
+    playPauseBtn = new QPushButton(this);
     playPauseBtn->setObjectName(QStringLiteral("playPauseBtn"));
-    stopBtn = new QPushButton(style()->standardIcon(QStyle::SP_MediaStop), QStringLiteral("停止"), this);
-    prevBtn = new QPushButton(QStringLiteral("上一曲"), this);
-    nextBtn = new QPushButton(QStringLiteral("下一曲"), this);
-    modeBtn = new QPushButton(QStringLiteral("循环播放"), this);
-    folderBtn = new QPushButton(QStringLiteral("选择音乐目录"), this);
+    setPlayPauseUi(false);
+    stopBtn = new QPushButton(this);
+    stopBtn->setIcon(Ui::icon(QStringLiteral("stop"), iconClr));
+    stopBtn->setToolTip(QStringLiteral("停止"));
+    prevBtn = new QPushButton(this);
+    prevBtn->setIcon(Ui::icon(QStringLiteral("prev"), iconClr));
+    prevBtn->setToolTip(QStringLiteral("上一曲"));
+    nextBtn = new QPushButton(this);
+    nextBtn->setIcon(Ui::icon(QStringLiteral("next"), iconClr));
+    nextBtn->setToolTip(QStringLiteral("下一曲"));
+    modeBtn = new QPushButton(this);
+    modeBtn->setToolTip(QStringLiteral("点击切换播放模式"));
+    folderBtn = new QPushButton(this);
+    folderBtn->setIcon(Ui::icon(QStringLiteral("folder"), iconClr));
+    folderBtn->setToolTip(QStringLiteral("选择音乐目录"));
     // 音乐整理入口按 kMusicSorterEnabled 开关；关闭时不创建按钮
     sorterBtn = nullptr;
     if (kMusicSorterEnabled) {
-        sorterBtn = new QPushButton(QStringLiteral("整理音乐"), this);
-        sorterBtn->setToolTip(QStringLiteral("扫描音乐库散曲，按歌手自动归类（调用本地 Python 识别引擎）"));
+        sorterBtn = new QPushButton(this);
+        sorterBtn->setIcon(Ui::icon(QStringLiteral("music"), iconClr));
+        sorterBtn->setToolTip(QStringLiteral("整理音乐：扫描音乐库散曲，按歌手自动归类（调用本地 Python 识别引擎）"));
+        sorterBtn->setFixedWidth(34);
     }
-    refreshBtn = new QPushButton(QStringLiteral("刷新"), this);
+    refreshBtn = new QPushButton(this);
+    refreshBtn->setIcon(Ui::icon(QStringLiteral("refresh"), iconClr));
     refreshBtn->setToolTip(QStringLiteral("重新扫描当前文件夹，加载新增的音乐文件"));
-    muteBtn = new QPushButton(QStringLiteral("静音"), this);
+    refreshBtn->setFixedWidth(34);
+    muteBtn = new QPushButton(this);
     muteBtn->setCheckable(true);
-    addPlaylistBtn = new QPushButton(QStringLiteral("＋ 新建播放列表"), this);
+    updateMuteBtnUi();
+    addPlaylistBtn = new QPushButton(this);
     addPlaylistBtn->setObjectName(QStringLiteral("addPlaylistBtn"));
+    addPlaylistBtn->setIcon(Ui::icon(QStringLiteral("list-plus"), QColor(0x7f, 0xb0, 0xff)));
+    addPlaylistBtn->setToolTip(QStringLiteral("新建播放列表"));
 
     titleLabel = new QLabel(QStringLiteral("当前曲目"), this);
     titleLabel->setObjectName(QStringLiteral("titleLabel"));
@@ -650,10 +565,12 @@ MusicPlayerWidget::MusicPlayerWidget(QWidget* parent)
     btnLayout->addWidget(nextBtn);
     btnLayout->addWidget(stopBtn);
     btnLayout->addWidget(modeBtn);
+    btnLayout->addStretch(1);
     rightLayout->addLayout(btnLayout);
 
     QHBoxLayout* volLayout = new QHBoxLayout;
     volLayout->addWidget(volumeSlider);
+    volLayout->addStretch(1);
     volLayout->addWidget(muteBtn);
     volLayout->addWidget(folderBtn);
     volLayout->addWidget(refreshBtn);
@@ -767,7 +684,7 @@ MusicPlayerWidget::MusicPlayerWidget(QWidget* parent)
     }
 
     // 窗口位置/大小记忆
-    QSettings settings("MyCompany", "RestReminderApp");
+    QSettings settings(AppSettings::org(), AppSettings::app());
     QByteArray geo = settings.value("musicWinGeo").toByteArray();
     if (!geo.isEmpty()) {
         restoreGeometry(geo);
@@ -783,6 +700,7 @@ MusicPlayerWidget::MusicPlayerWidget(QWidget* parent)
             move(scr.center() - rect().center());
         }
     }
+    Ui::keepOnScreen(this);
 }
 
 MusicPlayerWidget::~MusicPlayerWidget() {
@@ -1107,7 +1025,7 @@ void MusicPlayerWidget::recordRecent(const QString& path) {
 }
 
 void MusicPlayerWidget::loadMusicFromSettings() {
-    QSettings settings("MyCompany", "RestReminderApp");
+    QSettings settings(AppSettings::org(), AppSettings::app());
     QString lastDir = settings.value("lastMusicDir").toString();
     QString baseDir;
     if (!lastDir.isEmpty() && QDir(lastDir).exists()) {
@@ -1184,7 +1102,7 @@ void MusicPlayerWidget::onScanFinished() {
         trayPlayPending = false;
         if (playlist->currentIndex() < 0) playlist->setCurrentIndex(0);
         player->play();
-        playPauseBtn->setText(QStringLiteral("暂停"));
+        setPlayPauseUi(true);
     }
 }
 
@@ -1467,7 +1385,7 @@ void MusicPlayerWidget::restorePlayState() {
     }
     if (restorePlay) {
         player->play();
-        playPauseBtn->setText(QStringLiteral("暂停"));
+        setPlayPauseUi(true);
     }
 }
 
@@ -1479,7 +1397,7 @@ void MusicPlayerWidget::restorePositionAfterLoad() {
 }
 
 void MusicPlayerWidget::saveStateToRegistry() {
-    QSettings settings("MyCompany", "RestReminderApp");
+    QSettings settings(AppSettings::org(), AppSettings::app());
     QUrl cur = playlist->currentMedia().canonicalUrl();
     if (!cur.isEmpty()) {
         settings.setValue("lastTrack", cur.toLocalFile());
@@ -1606,7 +1524,7 @@ void MusicPlayerWidget::addDroppedUrls(const QList<QUrl>& urls) {
 }
 
 void MusicPlayerWidget::loadVolumeFromSettings() {
-    QSettings settings("MyCompany", "RestReminderApp");
+    QSettings settings(AppSettings::org(), AppSettings::app());
     int vol = settings.value("musicVolume", 80).toInt();
     if (vol < 0) vol = 0;
     if (vol > 100) vol = 100;
@@ -1619,17 +1537,17 @@ void MusicPlayerWidget::playPause() {
     if (playlist->isEmpty()) return;
     if (player->state() == QMediaPlayer::PlayingState) {
         player->pause();
-        playPauseBtn->setText(QStringLiteral("播放"));
+        setPlayPauseUi(false);
     }
     else {
         player->play();
-        playPauseBtn->setText(QStringLiteral("暂停"));
+        setPlayPauseUi(true);
     }
 }
 
 void MusicPlayerWidget::stopPlay() {
     player->stop();
-    playPauseBtn->setText(QStringLiteral("播放"));
+    setPlayPauseUi(false);
     positionSlider->setValue(0);
     timeLabel->setText(QStringLiteral("00:00 / 00:00"));
     lyricLabel->hide();
@@ -1639,14 +1557,14 @@ void MusicPlayerWidget::nextTrack() {
     if (playlist->isEmpty()) return;
     playlist->next();
     player->play();
-    playPauseBtn->setText(QStringLiteral("暂停"));
+    setPlayPauseUi(true);
 }
 
 void MusicPlayerWidget::previousTrack() {
     if (playlist->isEmpty()) return;
     playlist->previous();
     player->play();
-    playPauseBtn->setText(QStringLiteral("暂停"));
+    setPlayPauseUi(true);
 }
 
 void MusicPlayerWidget::togglePlaybackMode() {
@@ -1658,25 +1576,44 @@ void MusicPlayerWidget::togglePlaybackMode() {
     case QMediaPlaylist::Random: playlist->setPlaybackMode(QMediaPlaylist::Sequential); break;
     }
     // 记住本次选择的播放模式，重启后恢复
-    QSettings settings("MyCompany", "RestReminderApp");
+    QSettings settings(AppSettings::org(), AppSettings::app());
     settings.setValue("playbackMode", (int)playlist->playbackMode());
     updateModeButton();
 }
 
 void MusicPlayerWidget::updateModeButton() {
+    const QColor iconClr(0xdb, 0xe4, 0xf0);
+    QString name;
+    QString tip;
     switch (playlist->playbackMode()) {
-    case QMediaPlaylist::Sequential: modeBtn->setText(QStringLiteral("顺序播放")); break;
-    case QMediaPlaylist::Loop: modeBtn->setText(QStringLiteral("循环播放")); break;
-    case QMediaPlaylist::CurrentItemInLoop: modeBtn->setText(QStringLiteral("单曲循环")); break;
-    case QMediaPlaylist::Random: modeBtn->setText(QStringLiteral("随机播放")); break;
+    case QMediaPlaylist::Sequential: name = QStringLiteral("order"); tip = QStringLiteral("顺序播放"); break;
+    case QMediaPlaylist::Loop: name = QStringLiteral("repeat"); tip = QStringLiteral("循环播放"); break;
+    case QMediaPlaylist::CurrentItemInLoop: name = QStringLiteral("repeat1"); tip = QStringLiteral("单曲循环"); break;
+    case QMediaPlaylist::Random: name = QStringLiteral("shuffle"); tip = QStringLiteral("随机播放"); break;
     }
+    modeBtn->setIcon(Ui::icon(name, iconClr));
+    modeBtn->setToolTip(tip + QStringLiteral("；点击切换"));
+}
+
+// 播放/暂停按钮只放图标，说明放 tooltip；图标随状态换
+void MusicPlayerWidget::setPlayPauseUi(bool playing) {
+    playPauseBtn->setIcon(Ui::icon(playing ? QStringLiteral("pause") : QStringLiteral("play"),
+                                   QColor(255, 255, 255)));
+    playPauseBtn->setToolTip(playing ? QStringLiteral("暂停") : QStringLiteral("播放"));
+}
+
+void MusicPlayerWidget::updateMuteBtnUi() {
+    const bool muted = muteBtn->isChecked();
+    muteBtn->setIcon(Ui::icon(muted ? QStringLiteral("volume-x") : QStringLiteral("volume"),
+                              QColor(0xdb, 0xe4, 0xf0)));
+    muteBtn->setToolTip(muted ? QStringLiteral("取消静音") : QStringLiteral("静音"));
 }
 
 void MusicPlayerWidget::changeFolder() {
     QString path = QFileDialog::getExistingDirectory(this, QStringLiteral("选择音乐文件夹"), loadedRootPath,
         QFileDialog::ShowDirsOnly | QFileDialog::DontResolveSymlinks);
     if (path.isEmpty()) return;
-    QSettings settings("MyCompany", "RestReminderApp");
+    QSettings settings(AppSettings::org(), AppSettings::app());
     settings.setValue("lastMusicDir", path);
     loadedRootPath = path;
     folderNavPath = path;
@@ -1708,7 +1645,7 @@ void MusicPlayerWidget::playSelected(int row) {
     if (idx < 0 || idx >= playlist->mediaCount()) return;
     playlist->setCurrentIndex(idx);
     player->play();
-    playPauseBtn->setText(QStringLiteral("暂停"));
+    setPlayPauseUi(true);
 }
 
 void MusicPlayerWidget::onMediaError(QMediaPlayer::Error error) {
@@ -1719,14 +1656,14 @@ void MusicPlayerWidget::onMediaError(QMediaPlayer::Error error) {
     if (errorCount > 8) {
         errorCount = 0;
         player->stop();
-        playPauseBtn->setText(QStringLiteral("播放"));
+        setPlayPauseUi(false);
         timeLabel->setText(QStringLiteral("00:00 / 00:00"));
         return;
     }
     QTimer::singleShot(200, this, [this]() {
         playlist->next();
         player->play();
-        playPauseBtn->setText(QStringLiteral("暂停"));
+        setPlayPauseUi(true);
     });
 }
 
@@ -1762,7 +1699,7 @@ void MusicPlayerWidget::updateTitle() {
         if (display.isEmpty()) display = QStringLiteral("当前曲目");
     }
     titleLabel->setText(display);
-    if (playlist->isEmpty()) playPauseBtn->setText(QStringLiteral("播放"));
+    if (playlist->isEmpty()) setPlayPauseUi(false);
 
     // 轻量更新列表当前行：优先从上次行附近找，避免全列表遍历
     int cur = playlist->currentIndex();
@@ -1807,12 +1744,12 @@ void MusicPlayerWidget::updateTitle() {
                 if (QFile::exists(c) && cover.load(c)) break;
             }
             if (!cover.isNull()) {
-                coverLabel->setPixmap(cover.scaled(48, 48, Qt::KeepAspectRatio, Qt::SmoothTransformation));
-                coverLabel->setStyleSheet(QStringLiteral("border-radius: 6px; border: 1px solid #3a4a77;"));
+                coverLabel->setPixmap(Ui::fitPixmap(cover, QSize(48, 48)));
+                coverLabel->setStyleSheet(QStringLiteral("border-radius: 6px; border: 1px solid #2f4468;"));
             }
             else {
                 coverLabel->clear();
-                coverLabel->setStyleSheet(QStringLiteral("background: rgba(10,14,28,160); border-radius: 6px; border: 1px solid #2a3352;"));
+                coverLabel->setStyleSheet(QStringLiteral("background: rgba(16,26,43,160); border-radius: 6px; border: 1px solid #243553;"));
             }
         }
         loadLyrics(path);
@@ -1915,9 +1852,10 @@ void MusicPlayerWidget::updateDuration(qint64 dur) {
 void MusicPlayerWidget::updateVolume(int v) {
     player->setVolume(v);
     lastVolume = v;
-    QSettings settings("MyCompany", "RestReminderApp");
+    QSettings settings(AppSettings::org(), AppSettings::app());
     settings.setValue("musicVolume", v);
     muteBtn->setChecked(v == 0);
+    updateMuteBtnUi();
 }
 
 void MusicPlayerWidget::onSearchChanged(const QString& text) {
@@ -1957,7 +1895,7 @@ void MusicPlayerWidget::showContextMenu(const QPoint& pos) {
     if (chosen == playAct) {
         playlist->setCurrentIndex(realIdx);
         player->play();
-        playPauseBtn->setText(QStringLiteral("暂停"));
+        setPlayPauseUi(true);
     }
     else if (chosen == nextAct) {
         addToQueue(path);
@@ -2067,9 +2005,9 @@ void MusicPlayerWidget::showPlaylistMenu(const QPoint& pos) {
         }
     }
     else if (chosen == delAct && !name.isEmpty()) {
-        QMessageBox::StandardButton ret = QMessageBox::question(this, QStringLiteral("删除播放列表"),
-            QStringLiteral("确定删除播放列表“%1”？\n（不会删除音乐文件）").arg(name));
-        if (ret == QMessageBox::Yes) {
+        if (Ui::confirm(this, QStringLiteral("删除播放列表"),
+                        QStringLiteral("确定删除播放列表“%1”？\n（不会删除音乐文件）").arg(name),
+                        QStringLiteral("删除"), true)) {
             customPlaylists.remove(name);
             saveCustomPlaylists();
             rebuildPlaylistListView();
@@ -2195,10 +2133,11 @@ void MusicPlayerWidget::showFolderMenu(const QPoint& pos) {
 void MusicPlayerWidget::deleteFile(const QString& path) {
     if (path.isEmpty()) return;
     QFileInfo fi(path);
-    QMessageBox::StandardButton ret = QMessageBox::warning(this, QStringLiteral("删除音乐"),
-        QStringLiteral("确定要把这个音乐文件移到回收站？\n%1\n\n之后可从回收站还原。").arg(fi.fileName()),
-        QMessageBox::Yes | QMessageBox::No);
-    if (ret != QMessageBox::Yes) return;
+    if (!Ui::confirm(this, QStringLiteral("删除音乐"),
+                     QStringLiteral("确定要把这个音乐文件移到回收站？\n%1\n\n之后可从回收站还原。")
+                         .arg(fi.fileName()),
+                     QStringLiteral("移到回收站"), true))
+        return;
 #ifdef Q_OS_WIN
     const bool removed = moveFileToRecycleBin(path);
 #else
@@ -2254,7 +2193,7 @@ void MusicPlayerWidget::runMusicSorter() {
     QLineEdit* rootEdit = new QLineEdit(loadedRootPath, &dlg);
     rootEdit->setMinimumWidth(300);
     rootRow->addWidget(rootEdit, 1);
-    QPushButton* browseBtn = new QPushButton(QStringLiteral("浏览..."), &dlg);
+    QPushButton* browseBtn = Ui::makeIconBtn(QStringLiteral("folder"), QStringLiteral("选择音乐库文件夹"), &dlg);
     rootRow->addWidget(browseBtn);
     lay->addLayout(rootRow);
 
@@ -2262,7 +2201,7 @@ void MusicPlayerWidget::runMusicSorter() {
     keyRow->addWidget(new QLabel(QStringLiteral("AcoustID Key（可选）："), &dlg));
     QLineEdit* keyEdit = new QLineEdit(&dlg);
     keyEdit->setPlaceholderText(QStringLiteral("留空则只用标签/文件名识别；填写则加指纹识别兜底"));
-    QSettings settings("MyCompany", "RestReminderApp");
+    QSettings settings(AppSettings::org(), AppSettings::app());
     QString savedKey = settings.value("sorterAcoustidKey").toString();
     if (savedKey.isEmpty()) savedKey = QStringLiteral("XpBzK8pEes");  // 老韩的 Key
     keyEdit->setText(savedKey);
@@ -2300,7 +2239,7 @@ void MusicPlayerWidget::runMusicSorter() {
         if (!dir.isEmpty()) rootEdit->setText(dir);
     });
     connect(keyEdit, &QLineEdit::editingFinished, &dlg, [&dlg, keyEdit]() {
-        QSettings s("MyCompany", "RestReminderApp");
+        QSettings s(AppSettings::org(), AppSettings::app());
         s.setValue("sorterAcoustidKey", keyEdit->text().trimmed());
     });
     connect(recBtn, &QPushButton::clicked, &dlg, [this, &dlg, rootEdit, log]() {
@@ -2461,7 +2400,7 @@ void MusicPlayerWidget::moveFile(const QString& path) {
 void MusicPlayerWidget::pauseForRest() {
     if (player->state() == QMediaPlayer::PlayingState) {
         player->pause();
-        playPauseBtn->setText(QStringLiteral("播放"));
+        setPlayPauseUi(false);
     }
 }
 
@@ -2474,7 +2413,7 @@ void MusicPlayerWidget::togglePlayFromTray() {
     if (!player || !playlist) return;
     if (player->state() == QMediaPlayer::PlayingState) {
         player->pause();
-        playPauseBtn->setText(QStringLiteral("播放"));
+        setPlayPauseUi(false);
         return;
     }
     if (playlist->mediaCount() == 0) {
@@ -2484,5 +2423,5 @@ void MusicPlayerWidget::togglePlayFromTray() {
     }
     if (playlist->currentIndex() < 0) playlist->setCurrentIndex(0);
     player->play();
-    playPauseBtn->setText(QStringLiteral("暂停"));
+    setPlayPauseUi(true);
 }

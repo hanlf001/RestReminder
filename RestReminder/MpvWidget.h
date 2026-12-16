@@ -1,4 +1,4 @@
-#ifndef MPVWIDGET_H
+﻿#ifndef MPVWIDGET_H
 #define MPVWIDGET_H
 
 #include <QOpenGLWidget>

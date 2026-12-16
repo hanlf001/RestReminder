@@ -8,19 +8,19 @@
 // ============================================================
 
 #define APP_VERSION_MAJOR 1
-#define APP_VERSION_MINOR 2
-#define APP_VERSION_PATCH 1
+#define APP_VERSION_MINOR 3
+#define APP_VERSION_PATCH 0
 #define APP_VERSION_BUILD 0
 
-#define APP_VERSION_STR   "1.2.1"
-#define APP_VERSION_STR4  "1.2.1.0"   // 写进 exe 属性面板的四段式版本
+#define APP_VERSION_STR   "1.3.0"
+#define APP_VERSION_STR4  "1.3.0.0"   // 写进 exe 属性面板的四段式版本
 
 // 数值型版本，给 VERSIONINFO 用（逗号分隔，不能是字符串）
 #define APP_FILEVERSION   APP_VERSION_MAJOR, APP_VERSION_MINOR, APP_VERSION_PATCH, APP_VERSION_BUILD
 
 // ---- 开发者 / 产品信息（写进 exe 的文件属性）----
 #define APP_PRODUCT_NAME      "RestReminder"
-#define APP_FILE_DESCRIPTION  "RestReminder - break reminder, music & video player, password vault, file backup"
+#define APP_FILE_DESCRIPTION  "RestReminder - break reminder, music & video player, password vault, file backup, remote power"
 #define APP_COMPANY_NAME      "hank"
 #define APP_COPYRIGHT         "Copyright (C) 2026 hank"
 #define APP_ORIGINAL_FILENAME "RestReminder.exe"

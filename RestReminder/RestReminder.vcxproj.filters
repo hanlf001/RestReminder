@@ -49,15 +49,39 @@
     <ClCompile Include="SettingsDialog.cpp">
       <Filter>Source Files</Filter>
     </ClCompile>
+    <ClCompile Include="UiKit.cpp">
+      <Filter>Source Files</Filter>
+    </ClCompile>
     <ClCompile Include="MusicPlayerWidget.cpp">
       <Filter>Source Files</Filter>
     </ClCompile>
     <ClCompile Include="VideoPlayerWidget.cpp">
       <Filter>Source Files</Filter>
     </ClCompile>
+    <ClCompile Include="RemoteComputers.cpp">
+      <Filter>Source Files</Filter>
+    </ClCompile>
+    <ClCompile Include="WakeOnLan.cpp">
+      <Filter>Source Files</Filter>
+    </ClCompile>
+    <ClCompile Include="RemotePower.cpp">
+      <Filter>Source Files</Filter>
+    </ClCompile>
+    <ClCompile Include="RemotePowerDialog.cpp">
+      <Filter>Source Files</Filter>
+    </ClCompile>
+    <ClCompile Include="RemoteComputerDialog.cpp">
+      <Filter>Source Files</Filter>
+    </ClCompile>
   </ItemGroup>
   <ItemGroup>
     <ClInclude Include="resource.h">
+      <Filter>Header Files</Filter>
+    </ClInclude>
+    <ClInclude Include="RemoteComputers.h">
+      <Filter>Header Files</Filter>
+    </ClInclude>
+    <ClInclude Include="WakeOnLan.h">
       <Filter>Header Files</Filter>
     </ClInclude>
   </ItemGroup>
@@ -80,6 +104,15 @@
       <Filter>Header Files</Filter>
     </QtMoc>
     <QtMoc Include="VideoPlayerWidget.h">
+      <Filter>Header Files</Filter>
+    </QtMoc>
+    <QtMoc Include="RemotePower.h">
+      <Filter>Header Files</Filter>
+    </QtMoc>
+    <QtMoc Include="RemotePowerDialog.h">
+      <Filter>Header Files</Filter>
+    </QtMoc>
+    <QtMoc Include="RemoteComputerDialog.h">
       <Filter>Header Files</Filter>
     </QtMoc>
   </ItemGroup>

@@ -1,4 +1,5 @@
 ﻿#include "RestReminder.h"
+#include "UiKit.h"
 #include "version.h"
 
 #include <QMenu>
@@ -10,6 +11,7 @@
 #include <QCloseEvent>
 #include <QIcon>
 #include <QCoreApplication>
+#include <QFileInfo>
 #include <QVBoxLayout>
 #include <QLabel>
 #include <QPushButton>
@@ -23,6 +25,7 @@
 #include "PasswordVaultDialog.h"
 #include "UpdateChecker.h"
 #include "BackupDialog.h"
+#include "RemotePowerDialog.h"
 
 // Windows 系统事件监听（锁屏 / 睡眠）
 #include <windows.h>
@@ -102,7 +105,7 @@ void RestReminder::onQuit() {
 void RestReminder::showAbout() {
     QString text = QStringLiteral(
         "<h3>RestReminder %1</h3>"
-        "<p>休息提醒 · 音乐与视频播放 · 本地密码库 · 文件备份</p>"
+        "<p>休息提醒 · 音乐与视频播放 · 本地密码库 · 文件备份 · 远程开关机</p>"
         "<p>开发者：%2<br>%3</p>"
         "<p>本程序以 GNU GPL v3.0 发布，附带完整源代码，"
         "按现状提供且不附带任何担保。</p>"
@@ -124,7 +127,7 @@ void RestReminder::showAbout() {
                     .arg(repoUrl);
     }
 
-    QMessageBox box(QMessageBox::NoIcon, QStringLiteral("关于 RestReminder"), text,
+    QMessageBox box(QMessageBox::NoIcon, QStringLiteral("关于"), text,
                     QMessageBox::Ok, this);
     QIcon icon = QApplication::windowIcon();
     if (!icon.isNull())
@@ -145,13 +148,13 @@ void RestReminder::rebuildTrayMenu() {
     if (!trayIcon)
         return;
 
-    QSettings settings("MyCompany", "RestReminderApp");
+    QSettings settings(AppSettings::org(), AppSettings::app());
     const bool showQuickPlay = settings.value("menuShowQuickPlay", true).toBool();
     const bool showMusic = settings.value("menuShowMusic", true).toBool();
     const bool showVideo = settings.value("menuShowVideo", true).toBool();
     const bool showVault = settings.value("menuShowVault", true).toBool();
     const bool showBackup = settings.value("menuShowBackup", true).toBool();
-    const bool showUpdate = settings.value("menuShowUpdate", true).toBool();
+    const bool showPowerItem = settings.value("menuShowRemotePower", true).toBool();
 
     QMenu* menu = new QMenu(this);
 
@@ -211,6 +214,17 @@ void RestReminder::rebuildTrayMenu() {
         menu->addAction(backupAction);
     }
 
+    if (showPowerItem) {
+        QAction* powerAction = new QAction(QStringLiteral("远程开关机"), menu);
+        connect(powerAction, &QAction::triggered, this, [this]() {
+            showRemotePower();
+        });
+        menu->addAction(powerAction);
+    }
+
+    // 分隔线下面是固定三项，不参与“托盘菜单”页的勾选：设置 / 关于 / 退出
+    menu->addSeparator();
+
     QAction* settingsAction = new QAction(QStringLiteral("设置"), menu);
     connect(settingsAction, &QAction::triggered, this, [this]() {
         SettingsDialog dlg;
@@ -233,26 +247,28 @@ void RestReminder::rebuildTrayMenu() {
             else
                 pauseReminderTimer();
         });
+        // 「软件更新」页的手动检查：结果弹窗挂在设置窗口上，检查期间按钮禁用。
+        // 启动时的静默检查还没跑完时按钮同样是禁用的，不会重复发请求
+        connect(&dlg, &SettingsDialog::checkUpdateRequested, this, [this, &dlg]() {
+            if (!updater_)
+                return;
+            updater_->checkManually(&dlg);
+            dlg.setUpdateBusy(updater_->isBusy());
+        });
+        if (updater_) {
+            connect(updater_, &UpdateChecker::busyChanged, &dlg, &SettingsDialog::setUpdateBusy);
+            dlg.setUpdateBusy(updater_->isBusy());
+        }
         if (dlg.exec() == QDialog::Accepted) {
             dlg.saveSettings();
-            setupAutoStart();      // 自启开关改动后立即生效，不用等下次启动
+            setupAutoStart(true);  // 自启开关改动后立即生效，不用等下次启动
             restartReminderTimer();
             rebuildTrayMenu();     // 托盘菜单勾选项改动立即生效，不用重启程序
         }
     });
     menu->addAction(settingsAction);
 
-    if (showUpdate) {
-        QAction* updateAction = new QAction(QStringLiteral("检查更新"), menu);
-        connect(updateAction, &QAction::triggered, this, [this]() {
-            if (updater_)
-                updater_->checkManually();
-        });
-        menu->addAction(updateAction);
-    }
-
-    menu->addSeparator();
-    QAction* aboutAction = new QAction(QStringLiteral("关于 RestReminder"), menu);
+    QAction* aboutAction = new QAction(QStringLiteral("关于"), menu);
     connect(aboutAction, &QAction::triggered, this, &RestReminder::showAbout);
     menu->addAction(aboutAction);
 
@@ -268,8 +284,13 @@ void RestReminder::rebuildTrayMenu() {
         previous->deleteLater();
 }
 
-void RestReminder::setupAutoStart() {
-    QSettings appSettings(QStringLiteral("MyCompany"), QStringLiteral("RestReminderApp"));
+void RestReminder::setupAutoStart(bool force) {
+    // 开发版（跑在编译输出目录里的那份）不碰开机启动项：
+    // 免得调试时把装好的那份的自启改到开发目录去
+    if (AppSettings::isDev())
+        return;
+
+    QSettings appSettings(AppSettings::org(), AppSettings::app());
     const bool enabled = appSettings.value(QStringLiteral("autoStart"), true).toBool();
 
     QSettings runKey("HKEY_CURRENT_USER\\Software\\Microsoft\\Windows\\CurrentVersion\\Run",
@@ -283,6 +304,26 @@ void RestReminder::setupAutoStart() {
 
     QString appPath = QCoreApplication::applicationFilePath();
     appPath.replace("/", "\\");
+
+    // 注册表里已经指向另一份还能用的 RestReminder.exe（例如正式安装到
+    // Program Files 里的那份），就不要用当前进程去覆盖它：否则从开发目录里
+    // 跑一次调试版，开机启动就被悄悄改成开发目录的路径了。
+    // 只有在旧路径已经不存在、或者用户在设置里手动改了这一项时才重写。
+    if (!force) {
+        QString existing = runKey.value(QStringLiteral("RestReminder")).toString().trimmed();
+        if (existing.startsWith(QLatin1Char('"')))
+            existing = existing.mid(1);
+        const int quote = existing.indexOf(QLatin1Char('"'));
+        if (quote >= 0)
+            existing = existing.left(quote);
+        existing = existing.trimmed();
+        if (!existing.isEmpty()
+            && existing.compare(appPath, Qt::CaseInsensitive) != 0
+            && QFileInfo::exists(existing)) {
+            return;
+        }
+    }
+
     runKey.setValue(QStringLiteral("RestReminder"), "\"" + appPath + "\"");
 }
 
@@ -298,7 +339,7 @@ void RestReminder::restartReminderTimer() {
     if (!reminderTimer)
         return;
 
-    QSettings settings("MyCompany", "RestReminderApp");
+    QSettings settings(AppSettings::org(), AppSettings::app());
     int interval = settings.value("interval", 60).toInt();  // 单位:分钟
     // 下限保护：配置非法或为 0 时回退默认 60 分钟，避免 start(0) 让计时器空转连发
     if (interval < 1)
@@ -370,7 +411,7 @@ qint64 RestReminder::systemIdleMs() {
 }
 
 void RestReminder::checkIdleState() {
-    QSettings settings("MyCompany", "RestReminderApp");
+    QSettings settings(AppSettings::org(), AppSettings::app());
     int idleMinutes = settings.value("idlePauseMinutes", 10).toInt();
 
     const qint64 idleMs = systemIdleMs();
@@ -421,29 +462,28 @@ void RestReminder::showPasswordVault() {
 
     if (!vault.isUnlocked()) {
         // 首次使用 / 锁屏后 / 重启后：需要主密码
-        bool needSetup = !vault.vaultExists();
+        const bool needSetup = !vault.vaultExists();
         MasterPasswordDialog dlg(needSetup, this);
-        if (dlg.exec() != QDialog::Accepted) return;
+        QString error;   // 上一次没解开时，带进下一轮显示
+        for (;;) {
+            if (!error.isEmpty()) dlg.prepareRetry(error);
+            if (dlg.exec() != QDialog::Accepted) return;
 
-        QString pw = dlg.password();
-        bool ok = false;
-        if (needSetup) {
-            ok = vault.create(pw);
-            if (!ok) {
+            QString pw = dlg.password();
+            const bool ok = needSetup ? vault.create(pw) : vault.unlock(pw);
+            // 立即清掉 QString 里的密码
+            pw.clear();
+            if (ok) break;
+
+            if (needSetup) {
                 QMessageBox::warning(this, QStringLiteral("错误"),
                     QStringLiteral("创建密码库失败，文件可能已存在。"));
                 return;
             }
-        } else {
-            ok = vault.unlock(pw);
-            if (!ok) {
-                QMessageBox::warning(this, QStringLiteral("错误"),
-                    QStringLiteral("主密码不正确，或密码库文件已损坏。"));
-                return;
-            }
+            // 解锁失败不关弹窗：留在原位清空重输，不用再从托盘点一遍。
+            // 若密码库文件已损坏，这一步会一直失败，点取消即可退出
+            error = QStringLiteral("主密码不正确，请重新输入。");
         }
-        // 立即清掉 QString 里的密码
-        pw.clear();
     }
 
     // 已解锁，打开主窗口
@@ -466,12 +506,25 @@ void RestReminder::lockVaultNow() {
 // 备份与恢复：复用 Kopia 内核（kopia.exe + 本机回环 API），窗口只开一个
 void RestReminder::showBackupDialog() {
     if (!backupDialog_) {
-        backupDialog_ = new BackupDialog(this);
+        // 父窗口传 nullptr：主窗口平时隐藏到托盘，依附它会把备份对话框连带藏起来
+        backupDialog_ = new BackupDialog(nullptr);
         backupDialog_->setAttribute(Qt::WA_DeleteOnClose, false);
     }
     backupDialog_->show();
     backupDialog_->raise();
     backupDialog_->activateWindow();
+}
+
+// 远程开关机：电脑列表与网络唤醒 / 远程关机重启，窗口只开一个
+void RestReminder::showRemotePower() {
+    if (!remotePowerDialog_) {
+        // 同样不依附隐藏的主窗口，否则会跟着被藏起来
+        remotePowerDialog_ = new RemotePowerDialog(nullptr);
+        remotePowerDialog_->setAttribute(Qt::WA_DeleteOnClose, false);
+    }
+    remotePowerDialog_->show();
+    remotePowerDialog_->raise();
+    remotePowerDialog_->activateWindow();
 }
 
 bool RestReminder::nativeEvent(const QByteArray& eventType, void* message, long* result) {
@@ -487,3 +540,5 @@ bool RestReminder::nativeEvent(const QByteArray& eventType, void* message, long*
     }
     return QWidget::nativeEvent(eventType, message, result);
 }
+
+#include "UiKit.h"

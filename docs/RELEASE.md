@@ -38,7 +38,7 @@ powershell -ExecutionPolicy Bypass -File installer\build-release.ps1
 ### 3. 打包后的检查
 
 - 双击安装包，确认：中文界面、许可协议页有 GPLv3 全文、装到 `%LOCALAPPDATA%\Programs\RestReminder`、不弹 UAC
-- 装完托盘出现图标，右键菜单里有"检查更新"
+- 装完托盘出现图标，右键菜单分隔线下方是"设置 / 关于 / 退出"；打开 设置 →「软件更新」点「检查更新」，有结果提示
 - 右键「备份与恢复」能正常打开，说明 `kopia.exe` 已随包装上；随便建个本地仓库跑一次小目录备份，确认能出快照
 - 控制面板卸载，确认程序目录被整个删掉、`Run` 键被清掉；`HKCU\Software\MyCompany\RestReminderApp` 和两个数据目录默认**保留**，选"是"才一起删
 
@@ -67,7 +67,7 @@ powershell -ExecutionPolicy Bypass -File installer\build-release.ps1
 ### 客户端行为
 
 - 启动 15 秒后静默检查一次；没有配置更新地址就直接跳过，不联网
-- 托盘菜单"检查更新"手动触发，任何结果都会给提示
+- 设置 →「软件更新」里的「检查更新」手动触发，任何结果都会给提示；弹窗挂在设置窗口上（设置中途关掉则改挂主窗口），检查进行中按钮禁用
 - 发现新版本 → 弹窗显示版本号与 `notes` → 用户同意后下载到 `%LOCALAPPDATA%\Rest Reminder\updates\`
 - 下载完如果有 `sha256` 就校验，不一致直接删文件并报错
 - 校验通过后静默调起安装包（`/SILENT /CLOSEAPPLICATIONS /RESTARTAPPLICATIONS`）然后自己退出，安装包负责覆盖文件并重新拉起程序
@@ -121,6 +121,8 @@ https://your-bucket.oss-cn-hangzhou.aliyuncs.com/restreminder/
 
 ## 四、更新分发（自建服务器）
 
+发布包只上传到这里的自建服务器，**不再往 GitHub 上传安装包**：GitHub 仓库只留源码，Releases 页面不再发布二进制。历史上传过的老版本也不再补传。
+
 当前实现：安装包和 `version.json` 放在自有服务器的 nginx 静态站上，端口 `8090`，目录 `/var/www/restreminder`。
 
 ```
@@ -161,7 +163,7 @@ server {
 - 下载速度取决于服务器出网带宽。1–5 Mbps 时 67 MB 的包要 2–9 分钟，多人同时下会互相拖慢；流量真起来了再换 OSS + CDN，客户端只认 `APP_UPDATE_URL` 和 `version.json`，换源不用改代码。
 - 目前是 **HTTP**（没有域名和证书）。配置里的 `sha256` 是防中间人篡改的兜底。拿到已备案域名后换成 443 + 证书，再把 `version.json` 的 `url` 改 https 即可。
 - 云安全组必须放行 8090，否则客户端"检查更新"会超时（程序会引导用户去下载页）。
-- **服务器上只保留最近 2 个版本的安装包**：脚本发完版会自动清理更老的（`RestReminder-1.2.3-win64-setup.exe` 这种严格命名的文件才会被删，latest 软链和其它文件不动）。想多留几版用 `-KeepVersions 5`，本次不清理用 `-SkipPrune`。老版本仍可在 GitHub Releases 里翻到。
+- **服务器上只保留最近 2 个版本的安装包**：脚本发完版会自动清理更老的（`RestReminder-1.2.3-win64-setup.exe` 这种严格命名的文件才会被删，latest 软链和其它文件不动）。想多留几版用 `-KeepVersions 5`，本次不清理用 `-SkipPrune`。GitHub 上不存档安装包，需要长期保留的版本自己另存到本地或网盘。
 
 ### 可选：换 OSS + CDN
 

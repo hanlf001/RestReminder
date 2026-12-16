@@ -51,9 +51,14 @@ RestReminder/
 2. 解压，取出里面的 `kopia.exe`。
 3. 放到 `ThirdParty\kopia\kopia.exe`。
 
-`build-release.ps1` 会优先从这里取；找不到时回退到 `D:\00 Develop\AI Code\Kopia\kopia.exe`（作者本机的旧路径），两者都没有就直接报错退出。
+`build-release.ps1` 只从这里取，找不到就直接报错退出。脚本和程序里都不写死本机路径，工程放在哪个目录都行。
 
-不打包、只想跑起来调试的话，把 `kopia.exe` 放到 `RestReminder.exe` 同级目录即可。
+不打包、直接跑编译产物也不用另外拷贝。程序找 `kopia.exe` 的顺序是：
+
+1. `RestReminder.exe` 同目录（安装包的布局）；
+2. 从 exe 所在目录逐级往上找 `ThirdParty\kopia\kopia.exe`（源码树的布局，`x64\Release` 往上两层就是工程根）。
+
+所以从 Visual Studio 编译完直接运行就能用。只有 exe 目录和 `ThirdParty\kopia` 两处都没有时，「备份与恢复」才会提示找不到备份组件。
 
 ## 4. 配置 Qt 版本名（重要）
 
@@ -75,7 +80,7 @@ RestReminder/
 
 - 头文件：`..\ThirdParty\mpv\include`、`..\ThirdParty\argon2\include`、`..\ThirdParty\argon2\src`
 - 库目录：`..\ThirdParty\mpv\lib`
-- 链接：`mpv.lib`、`bcrypt.lib`、`wtsapi32.lib`、`shell32.lib`、`winhttp.lib`
+- 链接：`mpv.lib`、`bcrypt.lib`、`wtsapi32.lib`、`shell32.lib`、`winhttp.lib`、`mpr.lib`（远程开关机的 `WNetAddConnection2`）、`crypt32.lib`（DPAPI 加密密码）、`advapi32.lib`（远程关机与登录令牌）
 - 预处理器：`ARGON2_NO_THREADS`、`_CRT_SECURE_NO_WARNINGS`
 
 ## 6. 打包发行版
@@ -95,15 +100,15 @@ powershell -ExecutionPolicy Bypass -File installer\build-release.ps1
 ### 手工打包
 
 ```powershell
-# 1) 用 windeployqt 收集 Qt 依赖（把路径换成你的 Qt 安装目录）
+# 1) 用 windeployqt 收集 Qt 依赖（把路径换成你的 Qt 安装目录；以下命令都在工程根目录执行，用相对路径）
 & "C:\Qt\5.12.12\msvc2017_64\bin\windeployqt.exe" `
     --release --no-translations --no-quick-import `
-    "D:\00 Develop\Local\RestReminder\x64\Release\RestReminder.exe"
+    ".\x64\Release\RestReminder.exe"
 
 # 2) 手工补齐 windeployqt 不处理的依赖
-$out = "D:\00 Develop\Local\RestReminder\x64\Release"
-Copy-Item -LiteralPath "D:\00 Develop\Local\RestReminder\ThirdParty\mpv\libmpv-2.dll" -Destination $out
-Copy-Item -LiteralPath "D:\00 Develop\Local\RestReminder\ThirdParty\kopia\kopia.exe" -Destination $out   # 备份内核
+$out = ".\x64\Release"
+Copy-Item -LiteralPath ".\ThirdParty\mpv\libmpv-2.dll" -Destination $out
+Copy-Item -LiteralPath ".\ThirdParty\kopia\kopia.exe" -Destination $out   # 备份内核
 Copy-Item -LiteralPath "C:\Windows\System32\vulkan-1.dll" -Destination $out      # 从系统取正式版，别用 Qt 自带的 dev build
 Copy-Item -LiteralPath "C:\Qt\5.12.12\msvc2017_64\bin\D3Dcompiler_47.dll" -Destination $out
 ```

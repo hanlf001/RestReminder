@@ -5,8 +5,11 @@
 #include "MpvWidget.h"
 #include <QStringList>
 #include <QList>
+#include <atomic>
+#include <memory>
 
 class QPushButton;
+class QThread;
 class QSlider;
 class QLabel;
 class QListWidget;
@@ -52,10 +55,11 @@ private:
     void rebuildFolderView();
     void navigateFolder(const QString& path);
     void playPaths(const QStringList& paths, int startIdx);
-    QStringList collectVideosFromDir(const QString& path, int depth) const;
     int playlistIndex() const;
     bool playlistHasMore() const;
     void playPauseBtnIdle();
+    void setPlayPauseUi(bool playing);   // 播放/暂停按钮的图标和说明
+    void updateMuteBtnUi();              // 静音按钮的图标（静音 ↔ 有声）
     QString displayName(const QString& path) const;
     QString fileMetaLine(const QString& path) const;
     bool isVideoFile(const QString& suffix) const;
@@ -123,6 +127,13 @@ private:
     QTimer* singleClickTimer = nullptr;    // 单击延迟判断（区分单击暂停与双击全屏）
     bool clickPending = false;
     bool restorePending = true;            // 会话恢复待执行（等 GL 就绪）
+    // 左侧列表在后台线程里扫：编号用来丢弃过期结果，标记让作废的扫描提前收工
+    quint64 folderScanGen = 0;
+    QThread* folderScanThread = nullptr;
+    std::shared_ptr<std::atomic_bool> folderScanCancel;
+    QStringList folderVideos;             // 当前文件夹（含所有子文件夹）里全部能播的视频
+    bool playAfterScan = false;           // 列表扫完后开始播放（进入新文件夹时，从第一个视频播起）
+    bool adoptScanPlaylist = false;       // 列表扫完后把播放列表换成整个文件夹的（恢复上次播放时视频已在播）
 };
 
 #endif // VIDEOPLAYERWIDGET_H

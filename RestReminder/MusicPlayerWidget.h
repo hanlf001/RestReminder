@@ -87,6 +87,9 @@ private:
     void restorePlayState();
     void loadVolumeFromSettings();
     void updateModeButton();
+    // 播放/暂停、静音按钮只放图标，说明放 tooltip；图标随状态换
+    void setPlayPauseUi(bool playing);
+    void updateMuteBtnUi();
     void addDroppedUrls(const QList<QUrl>& urls);
     bool isAudioFile(const QString& suffix) const;
     void loadCustomPlaylists();

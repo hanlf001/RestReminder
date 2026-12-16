@@ -18,6 +18,7 @@ class KopiaApi : public QObject
     Q_OBJECT
 
     Q_PROPERTY(bool serverReady READ serverReady NOTIFY serverReadyChanged)
+    Q_PROPERTY(bool serverFailed READ serverFailed NOTIFY serverFailedChanged)
     Q_PROPERTY(bool connected READ connected NOTIFY connectedChanged)
     Q_PROPERTY(bool busy READ busy NOTIFY busyChanged)
     Q_PROPERTY(bool snapshotRunning READ snapshotRunning NOTIFY snapshotProgressChanged)
@@ -63,6 +64,9 @@ public:
     ~KopiaApi() override;
 
     bool serverReady() const { return m_serverReady; }
+    // 备份服务起不来（kopia.exe 缺失、进程拉不起、启动超时）时为真，原因见 serverError()
+    bool serverFailed() const { return !m_serverError.isEmpty(); }
+    QString serverError() const { return m_serverError; }
     bool connected() const { return m_connected; }
     bool busy() const { return m_busy; }
     bool snapshotRunning() const { return m_snapRunning; }
@@ -152,6 +156,7 @@ public:
 
 signals:
     void serverReadyChanged();
+    void serverFailedChanged();
     void connectedChanged();
     void busyChanged();
     void snapshotProgressChanged();
@@ -178,6 +183,8 @@ private:
     typedef std::function<void(const QJsonDocument &, const QString &)> Callback;
 
     void setServerReady(bool v);
+    void setServerError(const QString &e);
+    QString notReadyError() const;
     void setBusy(bool v);
     void setError(const QString &e);
     void ensureServer();
@@ -240,6 +247,7 @@ private:
     QString m_serverPass;
 
     bool m_serverReady = false;
+    QString m_serverError;              // 非空 = 服务起不来，内容是原因
     bool m_connected = false;
     bool m_busy = false;
     QString m_repoLocation;

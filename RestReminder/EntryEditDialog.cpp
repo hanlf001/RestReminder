@@ -1,12 +1,14 @@
 ﻿#include "EntryEditDialog.h"
 
-#include <QFormLayout>
+#include "UiKit.h"
+
 #include <QLineEdit>
 #include <QComboBox>
 #include <QTextEdit>
 #include <QPushButton>
 #include <QHBoxLayout>
 #include <QVBoxLayout>
+#include <QGridLayout>
 #include <QLabel>
 #include <QMessageBox>
 #include <QRandomGenerator>
@@ -20,72 +22,94 @@ EntryEditDialog::EntryEditDialog(const VaultEntry* entry, const QStringList& exi
     : QDialog(parent)
 {
     setWindowTitle(entry ? QStringLiteral("编辑条目") : QStringLiteral("新增条目"));
+    setWindowFlag(Qt::WindowContextHelpButtonHint, false);
     setMinimumWidth(520);
+    Ui::applyLight(this);
 
     QVBoxLayout* mainLay = new QVBoxLayout(this);
-    QFormLayout* form = new QFormLayout;
+    mainLay->setContentsMargins(24, 20, 24, 16);
+    mainLay->setSpacing(14);
+
+    QLabel* title = new QLabel(entry ? QStringLiteral("编辑条目") : QStringLiteral("新增条目"), this);
+    title->setObjectName(QStringLiteral("dialogTitle"));
+    mainLay->addWidget(title);
+
+    QGridLayout* form = new QGridLayout;
+    form->setHorizontalSpacing(14);
+    form->setVerticalSpacing(10);
+    form->setColumnMinimumWidth(0, 76);
+    // 表单行：左标签，右控件（可以再跟一两个并排的小按钮）
+    auto addRow = [this, form](int row, const QString& label, QWidget* field,
+                               const QList<QWidget*>& extras) {
+        QLabel* l = new QLabel(label, this);
+        l->setObjectName(QStringLiteral("formLabel"));
+        form->addWidget(l, row, 0, 1, 1, Qt::AlignLeft | Qt::AlignVCenter);
+        if (extras.isEmpty()) {
+            form->addWidget(field, row, 1);
+            return;
+        }
+        QHBoxLayout* h = new QHBoxLayout;
+        h->setSpacing(8);
+        h->addWidget(field, 1);
+        for (QWidget* w : extras) h->addWidget(w);
+        form->addLayout(h, row, 1);
+    };
 
     titleEdit_ = new QLineEdit(this);
     titleEdit_->setPlaceholderText(QStringLiteral("例如：GitHub 工作账号"));
-    form->addRow(QStringLiteral("标题 *："), titleEdit_);
+    addRow(0, QStringLiteral("标题 *"), titleEdit_, {});
 
     urlEdit_ = new QLineEdit(this);
-    urlEdit_->setPlaceholderText(QStringLiteral("https://...（可选）"));
-    form->addRow(QStringLiteral("网址："), urlEdit_);
+    urlEdit_->setPlaceholderText(QStringLiteral("https://…（可选）"));
+    addRow(1, QStringLiteral("网址"), urlEdit_, {});
 
     usernameEdit_ = new QLineEdit(this);
-    form->addRow(QStringLiteral("用户名："), usernameEdit_);
+    addRow(2, QStringLiteral("用户名"), usernameEdit_, {});
 
     passwordEdit_ = new QLineEdit(this);
     passwordEdit_->setEchoMode(QLineEdit::Password);
-    showPwdBtn_ = new QPushButton(QStringLiteral("显示"), this);
+    showPwdBtn_ = Ui::makeIconBtn(QStringLiteral("eye"), QStringLiteral("显示密码"), this, "", "xs");
     showPwdBtn_->setCheckable(true);
-    QPushButton* genBtn = new QPushButton(QStringLiteral("生成强密码"), this);
-
-    QHBoxLayout* pwdLay = new QHBoxLayout;
-    pwdLay->addWidget(passwordEdit_, 1);
-    pwdLay->addWidget(showPwdBtn_);
-    pwdLay->addWidget(genBtn);
-    form->addRow(QStringLiteral("密码："), pwdLay);
+    QPushButton* genBtn = Ui::makeIconBtn(QStringLiteral("wand"), QStringLiteral("生成一个 16 位强密码"), this, "", "xs");
+    addRow(3, QStringLiteral("密码"), passwordEdit_, {showPwdBtn_, genBtn});
 
     totpEdit_ = new QLineEdit(this);
     totpEdit_->setPlaceholderText(QStringLiteral("base32 字符串（A-Z2-7），可选，用于 2FA 动态码"));
-    form->addRow(QStringLiteral("TOTP 密钥："), totpEdit_);
+    addRow(4, QStringLiteral("TOTP 密钥"), totpEdit_, {});
 
     categoryCombo_ = new QComboBox(this);
     categoryCombo_->setEditable(true);
     categoryCombo_->addItems(existingCategories);
     categoryCombo_->setInsertPolicy(QComboBox::InsertAlphabetically);
     categoryCombo_->setEditText(QString());
-    form->addRow(QStringLiteral("分类："), categoryCombo_);
+    addRow(5, QStringLiteral("分类"), categoryCombo_, {});
 
     notesEdit_ = new QTextEdit(this);
     notesEdit_->setPlaceholderText(QStringLiteral("备注（可选）：例如密保问题、绑定手机、用途说明..."));
-    notesEdit_->setMaximumHeight(80);
-    form->addRow(QStringLiteral("备注："), notesEdit_);
+    notesEdit_->setFixedHeight(92);
+    addRow(6, QStringLiteral("备注"), notesEdit_, {});
 
     mainLay->addLayout(form);
 
-    QHBoxLayout* extraLay = new QHBoxLayout;
-    historyBtn_ = new QPushButton(QStringLiteral("查看密码历史"), this);
+    historyBtn_ = Ui::makeIconBtn(QStringLiteral("history"), QStringLiteral("查看这组密码的历史版本"), this, "ghost", "xs");
     historyBtn_->setVisible(false);
     connect(historyBtn_, &QPushButton::clicked, this, &EntryEditDialog::onShowHistory);
-    extraLay->addWidget(historyBtn_);
-    extraLay->addStretch();
-    mainLay->addLayout(extraLay);
 
-    QHBoxLayout* btnLay = new QHBoxLayout;
-    btnLay->addStretch();
-    QPushButton* okBtn = new QPushButton(QStringLiteral("保存"), this);
-    QPushButton* cancelBtn = new QPushButton(QStringLiteral("取消"), this);
-    btnLay->addWidget(okBtn);
-    btnLay->addWidget(cancelBtn);
-    mainLay->addLayout(btnLay);
-
+    QPushButton* okBtn = Ui::makeBtn(QStringLiteral("保存"), this, "primary");
+    okBtn->setDefault(true);
+    QPushButton* cancelBtn = Ui::makeBtn(QStringLiteral("取消"), this);
     connect(okBtn, &QPushButton::clicked, this, &EntryEditDialog::onAccept);
     connect(cancelBtn, &QPushButton::clicked, this, &QDialog::reject);
     connect(showPwdBtn_, &QPushButton::toggled, this, &EntryEditDialog::onToggleShowPassword);
     connect(genBtn, &QPushButton::clicked, this, &EntryEditDialog::onGeneratePassword);
+
+    QHBoxLayout* btnLay = new QHBoxLayout;
+    btnLay->setSpacing(8);
+    btnLay->addWidget(historyBtn_);
+    btnLay->addStretch(1);
+    btnLay->addWidget(cancelBtn);
+    btnLay->addWidget(okBtn);
+    mainLay->addLayout(btnLay);
 
     if (entry) {
         isEditMode_ = true;
@@ -106,13 +130,14 @@ EntryEditDialog::EntryEditDialog(const VaultEntry* entry, const QStringList& exi
 
     // 布局建好之后再恢复上次拖动的窗口大小
     {
-        QSettings st("MyCompany", "RestReminderApp");
+        QSettings st(AppSettings::org(), AppSettings::app());
         QByteArray geo = st.value("entryDlgGeo").toByteArray();
         if (!geo.isEmpty()) {
             restoreGeometry(geo);
             if (width() < 520) resize(520, qMax(height(), 420));
         }
     }
+    Ui::keepOnScreen(this);
 }
 
 VaultEntry EntryEditDialog::entry() const {
@@ -136,7 +161,10 @@ VaultEntry EntryEditDialog::entry() const {
 void EntryEditDialog::onToggleShowPassword(bool show) {
     passwordVisible_ = show;
     passwordEdit_->setEchoMode(show ? QLineEdit::Normal : QLineEdit::Password);
-    showPwdBtn_->setText(show ? QStringLiteral("隐藏") : QStringLiteral("显示"));
+    Ui::setBtnIcon(showPwdBtn_,
+                   show ? QStringLiteral("eye-off") : QStringLiteral("eye"),
+                   QColor(0x41, 0x50, 0x6a), 15,
+                   show ? QStringLiteral("隐藏密码") : QStringLiteral("显示密码"));
 }
 
 void EntryEditDialog::onGeneratePassword() {
@@ -164,7 +192,8 @@ void EntryEditDialog::onGeneratePassword() {
     if (!passwordVisible_) {
         passwordEdit_->setEchoMode(QLineEdit::Normal);
         showPwdBtn_->setChecked(true);
-        showPwdBtn_->setText(QStringLiteral("隐藏"));
+        Ui::setBtnIcon(showPwdBtn_, QStringLiteral("eye-off"), QColor(0x41, 0x50, 0x6a), 15,
+                       QStringLiteral("隐藏密码"));
         passwordVisible_ = true;
     }
 }
@@ -192,7 +221,7 @@ void EntryEditDialog::onShowHistory() {
 }
 
 void EntryEditDialog::done(int r) {
-    QSettings st("MyCompany", "RestReminderApp");
+    QSettings st(AppSettings::org(), AppSettings::app());
     st.setValue("entryDlgGeo", saveGeometry());
     QDialog::done(r);
 }

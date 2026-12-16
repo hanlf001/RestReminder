@@ -1,6 +1,6 @@
 ﻿param(
     [string]$TitlePart = "备份与恢复",
-    [string]$Out = "D:\00 Develop\Local\RestReminder\docs\backup-dialog.png"
+    [string]$Out = (Join-Path (Split-Path -Parent $PSScriptRoot) "docs\backup-dialog.png")
 )
 Add-Type -AssemblyName System.Drawing
 $code = @"

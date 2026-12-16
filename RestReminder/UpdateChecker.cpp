@@ -1,4 +1,5 @@
 ﻿#include "UpdateChecker.h"
+#include "UiKit.h"
 #include "version.h"
 
 #include <QAbstractButton>
@@ -262,7 +263,7 @@ QString sha256OfFile(const QString& path) {
 }
 
 QString manifestUrl() {
-    QSettings settings(QStringLiteral("MyCompany"), QStringLiteral("RestReminderApp"));
+    QSettings settings(AppSettings::org(), AppSettings::app());
     QString base = settings.value(QStringLiteral("updateUrl"),
                                   QString::fromLatin1(APP_UPDATE_URL)).toString().trimmed();
     if (base.isEmpty())
@@ -330,21 +331,27 @@ UpdateChecker::~UpdateChecker() {
 void UpdateChecker::checkAtStartup() {
     if (manifestUrl().isEmpty())
         return;   // 没配置更新地址，静默跳过
-    check(true);
+    check(true, nullptr);
 }
 
-void UpdateChecker::checkManually() {
-    check(false);
+void UpdateChecker::checkManually(QWidget* window) {
+    check(false, window);
 }
 
-void UpdateChecker::check(bool silent) {
-    if (busy_)
+QWidget* UpdateChecker::dialogParent() const {
+    return flowWindow_ ? static_cast<QWidget*>(flowWindow_) : window_;
+}
+
+void UpdateChecker::check(bool silent, QWidget* window) {
+    if (busy_)     // 正在检查，或正在下载安装包
         return;
 
     const QString url = manifestUrl();
+    // 从这一刻到本轮检查结束，结果弹窗都挂在调用方给的窗口上（比如设置窗口）
+    flowWindow_ = window;
     if (url.isEmpty()) {
         if (!silent) {
-            showCheckFailure(window_, QStringLiteral("检查更新"),
+            showCheckFailure(dialogParent(), QStringLiteral("检查更新"),
                 QStringLiteral("当前版本没有配置自动更新服务器。\n\n"
                                "可以直接到项目的下载页面获取最新安装包。"),
                 QStringLiteral("源码自行编译时，可在 version.h 填 APP_UPDATE_URL，"
@@ -355,13 +362,17 @@ void UpdateChecker::check(bool silent) {
     }
 
     busy_ = true;
+    emit busyChanged(true);
 
     QThread* thread = QThread::create([this, url, silent]() {
         QString body;
         QString error;
         const bool ok = httpGetText(url, &body, &error);
         QMetaObject::invokeMethod(this, [this, ok, body, error, silent]() {
+            // 检查已经结束：先让「软件更新」页的按钮恢复，再弹结果（弹窗要等用户关）。
+            // 结果里如果接着下载安装，那边会自己再报一次“忙碌”
             busy_ = false;
+            emit busyChanged(false);
             handleManifest(ok, body, error, silent);
         }, Qt::QueuedConnection);
     });
@@ -375,9 +386,11 @@ void UpdateChecker::check(bool silent) {
 }
 
 void UpdateChecker::handleManifest(bool ok, const QString& body, const QString& error, bool silent) {
+    // 检查是异步的，到这里时发起检查的窗口（比如设置窗口）可能已经关了，
+    // 所以每处都现取 dialogParent()，不要提前存成裸指针
     if (!ok) {
         if (!silent) {
-            showCheckFailure(window_, QStringLiteral("检查更新失败"),
+            showCheckFailure(dialogParent(), QStringLiteral("检查更新失败"),
                 QStringLiteral("无法获取更新信息，多半是网络连不上更新服务器。\n\n"
                                "可以打开项目的下载页面手动获取最新安装包。"),
                 error);
@@ -389,7 +402,7 @@ void UpdateChecker::handleManifest(bool ok, const QString& body, const QString& 
     QJsonDocument doc = QJsonDocument::fromJson(body.toUtf8(), &parseError);
     if (!doc.isObject()) {
         if (!silent)
-            QMessageBox::warning(window_, QStringLiteral("检查更新失败"),
+            QMessageBox::warning(dialogParent(), QStringLiteral("检查更新失败"),
                 QStringLiteral("version.json 格式不正确：%1").arg(parseError.errorString()));
         return;
     }
@@ -402,7 +415,7 @@ void UpdateChecker::handleManifest(bool ok, const QString& body, const QString& 
 
     if (version.isEmpty() || url.isEmpty()) {
         if (!silent)
-            QMessageBox::warning(window_, QStringLiteral("检查更新失败"),
+            QMessageBox::warning(dialogParent(), QStringLiteral("检查更新失败"),
                 QStringLiteral("version.json 缺少 version 或 url 字段。"));
         return;
     }
@@ -410,7 +423,7 @@ void UpdateChecker::handleManifest(bool ok, const QString& body, const QString& 
     const QString current = QString::fromLatin1(APP_VERSION_STR);
     if (compareVersions(version, current) <= 0) {
         if (!silent) {
-            QMessageBox::information(window_, QStringLiteral("检查更新"),
+            QMessageBox::information(dialogParent(), QStringLiteral("检查更新"),
                 QStringLiteral("当前已是最新版本（%1）。").arg(current));
         }
         return;
@@ -421,8 +434,8 @@ void UpdateChecker::handleManifest(bool ok, const QString& body, const QString& 
         text += QStringLiteral("\n\n更新说明：\n%1").arg(notes);
     text += QStringLiteral("\n\n现在下载并安装吗？安装时会自动关闭再重启程序。");
 
-    if (QMessageBox::question(window_, QStringLiteral("发现新版本"), text,
-                              QMessageBox::Yes | QMessageBox::No, QMessageBox::Yes) != QMessageBox::Yes)
+    if (!Ui::confirm(dialogParent(), QStringLiteral("发现新版本"), text,
+                     QStringLiteral("下载并安装")))
         return;
 
     downloadAndInstall(version, url, sha256, notes);
@@ -440,6 +453,8 @@ void UpdateChecker::downloadAndInstall(const QString& version, const QString& ur
     const QString filePath = dir + QStringLiteral("/RestReminder-") + version
         + QStringLiteral("-setup.exe");
 
+    // 下载进度窗挂在常驻的主窗口上，而不是发起检查的窗口：
+    // 设置窗口中途被关掉时，进度窗和它的「取消」按钮还得在
     QProgressDialog* progress = new QProgressDialog(QStringLiteral("正在下载新版本…"),
                                                     QStringLiteral("取消"), 0, 0, window_);
     progress->setWindowTitle(QStringLiteral("检查更新"));
@@ -455,6 +470,7 @@ void UpdateChecker::downloadAndInstall(const QString& version, const QString& ur
     connect(progress, &QProgressDialog::canceled, this, [cancelled]() { cancelled->store(true); });
 
     busy_ = true;
+    emit busyChanged(true);
 
     QThread* thread = QThread::create([this, url, filePath, sha256, progress, cancelled, lastTick]() {
         QString error;
@@ -490,6 +506,7 @@ void UpdateChecker::downloadAndInstall(const QString& version, const QString& ur
 
         QMetaObject::invokeMethod(this, [this, ok, error, filePath, progress, cancelled]() {
             busy_ = false;
+            emit busyChanged(false);
             progress->close();
             progress->deleteLater();
 
