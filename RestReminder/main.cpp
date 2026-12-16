@@ -1,6 +1,7 @@
 ﻿#include <QApplication>
 #include <QSharedMemory>
 #include <QMessageBox>
+#include <QThread>
 #include "RestReminder.h"
 #include "UiKit.h"
 #include "version.h"
@@ -20,10 +21,20 @@ int main(int argc, char* argv[]) {
     Ui::applyAppTheme();
     // 旧版记下的窗口大小在新比例下会偏大，第一次运行时清掉
     Ui::migrateWindowGeometry();
+    // 运行中在 Windows 里改了显示缩放（或换了 DPI 不同的屏）时，按新比例重启自己
+    Ui::followDisplayScaleChanges();
 
     // 单实例：第二个进程给出提示，而不是静默退出
     QSharedMemory sharedMem("RestReminderApp");
-    if (!sharedMem.create(1) && sharedMem.error() == QSharedMemory::AlreadyExists) {
+    bool created = sharedMem.create(1);
+    for (int i = 0; i < 20 && !created; ++i) {
+        // 改缩放触发的自动重启里，上一个进程可能还没把共享内存放掉，多试两秒再报“已经在运行”
+        if (sharedMem.error() != QSharedMemory::AlreadyExists)
+            break;
+        QThread::msleep(150);
+        created = sharedMem.create(1);
+    }
+    if (!created && sharedMem.error() == QSharedMemory::AlreadyExists) {
         QMessageBox::information(nullptr, QStringLiteral(APP_PRODUCT_NAME),
             QStringLiteral("RestReminder 已经在运行，请查看屏幕右下角的托盘图标。"));
         return 0;

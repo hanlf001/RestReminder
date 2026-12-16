@@ -1,15 +1,20 @@
 ﻿#include "UiKit.h"
 
 #include <QApplication>
+#include <QAbstractNativeEventFilter>
+#include <QDateTime>
 #include <QDialog>
 #include <QEvent>
 #include <QGuiApplication>
+#include <QHash>
 #include <QHBoxLayout>
 #include <QLabel>
+#include <QProcess>
 #include <QPushButton>
 #include <QScreen>
 #include <QSettings>
 #include <QStyle>
+#include <QTimer>
 #include <QTranslator>
 #include <QFrame>
 #include <QPainter>
@@ -333,10 +338,26 @@ void Ui::applyDark(QWidget* w, const QString& specific) {
 
 // ---------------------------------------------------------------- 显示缩放
 
+namespace {
+
+// 启动时每块屏的 DPI，用来判断运行时系统是不是真的把缩放改掉了
+QHash<QString, UINT>& startupDpiMap() {
+    static QHash<QString, UINT> map;
+    return map;
+}
+
+constexpr UINT kWmDpiChanged = 0x02E0;   // WM_DPICHANGED
+
+} // namespace
+
 void Ui::applyDisplayScaling() {
     // 用户自己设过这两个变量就按用户的来
     if (qEnvironmentVariableIsSet("QT_SCREEN_SCALE_FACTORS") || qEnvironmentVariableIsSet("QT_SCALE_FACTOR"))
         return;
+
+    // 先说清楚为什么不用 Qt::AA_EnableHighDpiScaling：Qt 5 会把这个比例取整，
+    // 150% 直接变成 200%（窗口从 1.5 倍涨到 2 倍），实测 1125 逻辑宽的窗口变成 2250 物理宽。
+    // 所以这里自己按每块屏的实际 DPI 算出比例交给 Qt。
 
     // 先按显示器声明 DPI 感知，否则系统一律按 96 DPI 回答。Qt 接管窗口系统时也会做同样的声明，
     // 那时系统会拒绝第二次设置，Qt 自己会处理，这里不用管
@@ -385,6 +406,8 @@ void Ui::applyDisplayScaling() {
             dpiY = 96;
             c.getDpiForMonitor(monitor, 0 /* MDT_EFFECTIVE_DPI */, &dpiX, &dpiY);
         }
+        // 全部记下来：运行中改缩放时要拿它比对，100% 的屏也得记
+        startupDpiMap().insert(QString::fromWCharArray(info.szDevice), dpiX);
         if (dpiX <= 96)
             return TRUE;    // 100% 的屏不用写
         if (!c.specs.isEmpty())
@@ -395,6 +418,74 @@ void Ui::applyDisplayScaling() {
     }, reinterpret_cast<LPARAM>(&ctx));
     if (!ctx.specs.isEmpty())
         qputenv("QT_SCREEN_SCALE_FACTORS", ctx.specs);
+}
+
+namespace {
+
+// 系统改了显示缩放（WM_DPICHANGED）时，按新比例重启自己：Qt 5 一旦把缩放比例定下来就不许再改，
+// 只能重开进程。窗口换到另一块屏不算，只有“这块屏的 DPI 和启动时不一样了”才重启。
+class DpiChangeWatcher final : public QAbstractNativeEventFilter {
+public:
+    static const char* selfTestEnv() { return "RESTREMINDER_TEST_DPI_CHANGE"; }
+
+    // 重启自身，参数照旧；顺手去掉自测用的那个环境变量，免得来回重启
+    static void restart() {
+        // 15 秒内只重启一次：万一判断出错也不会来回重启个没完
+        QSettings st(AppSettings::org(), AppSettings::app());
+        const qint64 now = QDateTime::currentSecsSinceEpoch();
+        if (now - st.value(QStringLiteral("lastDpiRestart"), 0).toLongLong() < 15)
+            return;
+        st.setValue(QStringLiteral("lastDpiRestart"), now);
+
+        const QString exe = QCoreApplication::applicationFilePath();
+        QStringList args = QCoreApplication::arguments();
+        if (!args.isEmpty())
+            args.removeFirst();     // 第一个是 exe 自身路径
+
+        qunsetenv(selfTestEnv());   // 子进程别继承自测开关
+        QProcess::startDetached(exe, args);
+        QCoreApplication::quit();
+    }
+
+    bool nativeEventFilter(const QByteArray& type, void* message, long*) override {
+        if (m_pending || type != QByteArrayLiteral("windows_generic_MSG"))
+            return false;
+        MSG* msg = static_cast<MSG*>(message);
+        if (!msg || msg->message != kWmDpiChanged)
+            return false;
+
+        HMONITOR monitor = MonitorFromWindow(msg->hwnd, MONITOR_DEFAULTTONEAREST);
+        MONITORINFOEXW info;
+        ZeroMemory(&info, sizeof(info));
+        info.cbSize = sizeof(info);
+        if (!GetMonitorInfoW(monitor, &info))
+            return false;
+
+        const auto it = startupDpiMap().constFind(QString::fromWCharArray(info.szDevice));
+        if (it != startupDpiMap().constEnd() && it.value() == LOWORD(msg->wParam))
+            return false;   // 只是窗口挪到了另一块屏，比例还是启动时算好的那个
+
+        m_pending = true;
+        // 系统改缩放时会把消息挨个发给每个窗口，等这一串都到齐、比例真正生效再重启
+        QTimer::singleShot(1500, qApp, []() { DpiChangeWatcher::restart(); });
+        return false;
+    }
+
+private:
+    bool m_pending = false;
+};
+
+} // namespace
+
+void Ui::followDisplayScaleChanges() {
+    qApp->installNativeEventFilter(new DpiChangeWatcher);
+
+    // 自测开关：设了 RESTREMINDER_TEST_DPI_CHANGE=<毫秒> 就到点走一遍“缩放变了”的重启流程，
+    // 否则只有真去改系统缩放才能验证这条路。重启出来的子进程不会再带这个变量，不会循环重启。
+    const QByteArray delay = qgetenv(DpiChangeWatcher::selfTestEnv());
+    if (!delay.isEmpty()) {
+        QTimer::singleShot(delay.toInt(), qApp, []() { DpiChangeWatcher::restart(); });
+    }
 }
 
 void Ui::migrateWindowGeometry() {

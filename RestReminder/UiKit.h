@@ -35,6 +35,8 @@ void applyDark(QWidget* w, const QString& specific = QString());
 // 必须在创建 QApplication 之前调用，按每块屏的 DPI 设好缩放比例（125% / 150% / 200%…）。
 // 这里不用 Qt::AA_EnableHighDpiScaling：Qt 5 的这个开关会把比例取整，150% 会变成 200%。
 void applyDisplayScaling();
+// QApplication 建好之后调一次：运行中在 Windows 里改了显示缩放，按新比例重启自己（比例只能启动时定）
+void followDisplayScaleChanges();
 // 旧版不缩放时记下的窗口尺寸会偏大，清掉一次让各窗口按默认大小重新出现
 void migrateWindowGeometry();
 // 把图片缩到指定的逻辑尺寸，并带上显示缩放比例（150% 时实际像素是 1.5 倍），贴到界面上才不糊
